@@ -36,6 +36,16 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
+import neron.mixin.HandledScreenAccessor;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.screen.ingame.HandledScreen;
+import net.minecraft.client.option.Perspective;
+import net.minecraft.screen.slot.SlotActionType;
+import net.minecraft.util.Arm;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.option.CloudRenderMode;
+import net.minecraft.particle.ParticlesMode;
+import net.minecraft.util.math.RotationAxis;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
 import net.minecraft.client.render.RenderLayer;
@@ -88,7 +98,7 @@ public class NeronVisuals implements ClientModInitializer {
 
     static final List<Module> ALL = new ArrayList<>();
     static final List<Hud> HUDS = new ArrayList<>();
-    static final String[] CATS = {"Visuals", "HUD", "Player", "Helpers"};
+    static final String[] CATS = {"Visuals", "HUD", "Player", "Helpers", "Косметика", "FPS", "Настройки"};
 
     static Opt color() { return new Opt("Цвет", "Фиолетовый", "Голубой", "Красный", "Зелёный", "Розовый", "Белый"); }
     static Opt size() { return new Opt("Размер", "100%", "125%", "150%", "75%"); }
@@ -107,7 +117,7 @@ public class NeronVisuals implements ClientModInitializer {
 
     static final Module BRIGHT = new Module("bright", "Fullbright", "Visuals");
     static final Module HIT = new Module("hit", "Hit Particles", "Visuals",
-            new Opt("Тип", "Сердечки", "Искры", "Снежинки", "Крит", "Цветная пыль", "Пузыри"),
+            new Opt("Тип", "Бабблы", "Звёзды", "Кубики", "Шары"),
             new Opt("Количество", "10", "20", "40", "5"), color());
     static final Module SOUND = new Module("sound", "Hit Sound", "Visuals",
             new Opt("Тон", "1.0", "1.5", "2.0", "0.5"), new Opt("Громкость", "50%", "100%", "25%"));
@@ -117,7 +127,7 @@ public class NeronVisuals implements ClientModInitializer {
             new Opt("Высота", "Ноги", "Пояс"));
     static final Module HAT = new Module("hat", "China Hat", "Visuals", color(), yes("Только от 3 лица"));
     static final Module AMBIENT = new Module("ambient", "Ambient Particles", "Visuals",
-            new Opt("Тип", "Искры", "Снежинки", "Цветная пыль"), new Opt("Количество", "2", "5", "10", "1"), color());
+            new Opt("Тип", "Шары", "Звёзды", "Кубики"), new Opt("Количество", "60", "120", "200", "30"), color());
 
     static final Module KILL = new Module("kill", "Kill Effect", "Visuals",
             new Opt("Анимация", "Рассыпание", "Души", "Молния", "Осколки", "Воронка",
@@ -130,7 +140,7 @@ public class NeronVisuals implements ClientModInitializer {
 
     static class Fx {
         final double x, y, z, height;
-        float age;
+        final long start = System.currentTimeMillis();
         Fx(LivingEntity e) { x = e.getX(); y = e.getY(); z = e.getZ(); height = e.getHeight(); }
     }
 
@@ -156,7 +166,7 @@ public class NeronVisuals implements ClientModInitializer {
     static final Module BOXES = new Module("boxes", "Hitboxes", "Visuals", color(),
             new Opt("Стиль", "Полоски", "Уголки", "С заливкой"), new Opt("Кто", "Все", "Игроки", "Мобы"));
     static final Module RING = new Module("ring", "Target Render", "Visuals", color(),
-            new Opt("Стиль", "Кольцо", "Спираль", "Корона"));
+            new Opt("Стиль", "Кольцо", "Спираль", "Корона", "Звёзды", "Кристаллы"));
     static final Module CRIT = new Module("crit", "Звук крита", "Visuals", new Opt("Тон", "1.0", "1.5", "2.0", "0.5"));
     static final Module GPS = new Module("gps", "GPS (точка на H)", "HUD", size(), color());
     static final Module LOG = new Module("log", "Лог предметов", "HUD", size(), color());
@@ -190,6 +200,208 @@ public class NeronVisuals implements ClientModInitializer {
     private static final List<double[]> TRAIL = new ArrayList<>();
     private static final Style SLAB = Style.EMPTY.withFont(Identifier.of("neronvisuals", "slab"));
 
+    static final Module NOHURT = new Module("nohurt", "No Hurt Cam", "Visuals");
+    static final Module SWING = new Module("swing", "Swing Animation", "Visuals",
+            new Opt("Стиль", "Рубящий", "Тычок", "Вращение", "Плавный"), new Opt("Сила", "100%", "150%", "60%"));
+    static final Module HOTBAR = new Module("hotbar", "Hotbar", "HUD", color());
+    static final Module FREELOOK = new Module("freelook", "FreeLook (держи V)", "Player");
+    static final Module SCROLLER = new Module("scroller", "Item Scroller", "Player");
+    static final Module MAINMENU = new Module("mainmenu", "Главное меню", "Настройки");
+    static final Module VIS = new Module("vis", "Стиль визуалов", "Настройки",
+            new Opt("Свечение", "100%", "140%", "60%"), new Opt("Размер эффектов", "100%", "150%", "70%"),
+            new Opt("Скорость эффектов", "100%", "150%", "60%"));
+
+    public static boolean looking;
+    public static float lookYaw, lookPitch;
+    private static Perspective oldView;
+    private static Module popup;
+    private static int popupX, popupY;
+    private static final List<double[]> HITS = new ArrayList<>();
+
+    static float percent(Opt o) { return Integer.parseInt(o.get().replace("%", "")) / 100f; }
+
+    public static boolean noHurtCam() { return NOHURT.on; }
+
+    public static boolean swing(MatrixStack m, Arm arm, float progress) {
+        if (!SWING.on) return false;
+        int side = arm == Arm.RIGHT ? 1 : -1;
+        float k = percent(SWING.opts[1]);
+        float wave = (float) Math.sin(Math.sqrt(progress) * Math.PI) * k;
+        switch (SWING.opt(0)) {
+            case "Тычок" -> m.translate(0, 0, -0.6f * wave);
+            case "Вращение" -> m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-360 * progress));
+            case "Плавный" -> {
+                m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * -30 * wave));
+                m.translate(0, -0.15f * wave, 0);
+            }
+            default -> {
+                m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * 45));
+                m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(side * -20 * wave));
+                m.multiply(RotationAxis.POSITIVE_X.rotationDegrees(-80 * wave));
+                m.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(side * -45));
+            }
+        }
+        return true;
+    }
+
+    public static boolean hotbar(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!HOTBAR.on || mc.player == null || mc.player.isSpectator()) return false;
+        int accent = rgb(HOTBAR.opt(0));
+        int x = ctx.getScaledWindowWidth() / 2 - 91, y = ctx.getScaledWindowHeight() - 24;
+        round(ctx, x - 2, y - 2, 186, 25, 9, 0x60000000 | accent);
+        round(ctx, x - 1, y - 1, 184, 23, 8, 0xE00F0E17);
+        var inv = mc.player.getInventory();
+        round(ctx, x + 1 + inv.selectedSlot * 20, y + 1, 20, 19, 6, 0x90000000 | accent);
+        for (int i = 0; i < 9; i++) {
+            ItemStack st = inv.getStack(i);
+            ctx.drawItem(st, x + 3 + i * 20, y + 2);
+            ctx.drawStackOverlay(mc.textRenderer, st, x + 3 + i * 20, y + 2);
+        }
+        ItemStack off = mc.player.getOffHandStack();
+        if (!off.isEmpty()) {
+            round(ctx, x - 29, y - 2, 24, 25, 8, 0xE00F0E17);
+            ctx.drawItem(off, x - 25, y + 2);
+            ctx.drawStackOverlay(mc.textRenderer, off, x - 25, y + 2);
+        }
+        return true;
+    }
+
+    static String about(Module m) {
+        return switch (m.id) {
+            case "bright" -> "Убирает темноту";
+            case "hit" -> "Светящиеся эффекты при ударе";
+            case "kill" -> "Анимация при убийстве";
+            case "ring" -> "Подсвечивает цель атаки";
+            case "swing" -> "Меняет анимацию удара";
+            case "nohurt" -> "Убирает тряску камеры";
+            case "hotbar" -> "Кастомный хотбар";
+            case "freelook" -> "Осмотр без поворота игрока";
+            case "scroller" -> "Колёсико перекладывает предметы";
+            case "boxes" -> "Линии вокруг игроков и мобов";
+            case "mainmenu" -> "Своё главное меню игры";
+            case "vis" -> "Общие настройки эффектов";
+            case "dog" -> "Питомец бегает за тобой";
+            case "wings" -> "Крылья из перьев";
+            case "cape" -> "Развевается при беге";
+            case "sky" -> "Небо, облака и туман";
+            case "optim" -> "Настройки игры для FPS";
+            default -> "ПКМ: настройки";
+        };
+    }
+
+    static final Module DOG = new Module("dog", "Такса", "Косметика",
+            new Opt("Окрас", "Чёрный", "Рыжий", "Шоколадный", "Белый"), new Opt("Размер", "100%", "140%", "70%"));
+    static final Module WINGS = new Module("wings", "Крылья", "Косметика", color(),
+            new Opt("Размер", "100%", "130%", "75%"), yes("Только от 3 лица"));
+    static final Module CAPE = new Module("cape", "Плащ", "Косметика", color(), yes("Только от 3 лица"));
+    static final Module SKY = new Module("sky", "Цвет неба", "Visuals",
+            new Opt("Небо", "Фиолетовое", "Розовое", "Закат", "Синее", "Мятное", "Красное", "Чёрное"));
+
+    private static Vec3d dogPos;
+    private static float dogYaw;
+    private static double dogStep, dogWalk;
+    private static long dogTime;
+
+    public static int skyColor() {
+        if (!SKY.on) return -1;
+        return switch (SKY.opt(0)) {
+            case "Розовое" -> 0xE88BD0;
+            case "Закат" -> 0xF2955A;
+            case "Синее" -> 0x2E4A9E;
+            case "Мятное" -> 0x6FD6C0;
+            case "Красное" -> 0x8C2233;
+            case "Чёрное" -> 0x07060D;
+            default -> 0x7B5BC9;
+        };
+    }
+
+    private static void cosmetics(VertexConsumerProvider out, MatrixStack matrices, float delta, long now) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        var p = mc.player;
+        if (p.isInvisible() || p.isSpectator()) return;
+        Cosmetics c = new Cosmetics(out, matrices);
+        Vec3d me = p.getLerpedPos(delta);
+        float yaw = MathHelper.lerpAngleDegrees(delta, p.prevBodyYaw, p.bodyYaw);
+        boolean first = mc.options.getPerspective().isFirstPerson();
+        double shoulders = p.isSneaking() ? 1.15 : 1.4;
+        double speed = Math.hypot(p.getX() - p.prevX, p.getZ() - p.prevZ);
+        boolean upright = !p.isSwimming() && !p.isGliding() && !p.isSleeping();
+
+        c.at(me, yaw);
+        if (WINGS.on && upright && !(WINGS.opts[2].yes() && first)) {
+            c.wings(shoulders, Math.sin(now / (p.isOnGround() ? 500.0 : 120.0)), rgb(WINGS.opt(0)), percent(WINGS.opts[1]));
+        }
+        if (CAPE.on && upright && !(CAPE.opts[1].yes() && first)) c.cape(shoulders, speed, now, rgb(CAPE.opt(0)));
+
+        if (!DOG.on) {
+            dogPos = null;
+            return;
+        }
+        // такса бежит за игроком и останавливается чуть сбоку
+        double a = Math.toRadians(yaw);
+        Vec3d home = me.add(Math.sin(a) * 0.9 + Math.cos(a) * 0.9, 0, -Math.cos(a) * 0.9 + Math.sin(a) * 0.9);
+        if (dogPos == null || dogPos.distanceTo(me) > 12) {
+            dogPos = home;
+            dogYaw = yaw;
+        }
+        double passed = Math.min(0.1, (now - dogTime) / 1000.0);
+        dogTime = now;
+        Vec3d to = home.subtract(dogPos);
+        double flat = Math.hypot(to.x, to.z), move = flat * Math.min(1, passed * 4);
+        if (flat > 0.15) {
+            float want = (float) Math.toDegrees(Math.atan2(-to.x, to.z));
+            dogYaw = MathHelper.lerpAngleDegrees((float) Math.min(1, passed * 10), dogYaw, want);
+        }
+        dogPos = dogPos.add(to.multiply(Math.min(1, passed * 4)));
+        dogWalk = Math.min(1, move / Math.max(0.001, passed) / 1.5);
+        dogStep += move * 12;
+        float scale = percent(DOG.opts[1]);
+        int body = switch (DOG.opt(0)) {
+            case "Рыжий" -> 0xA8561F;
+            case "Шоколадный" -> 0x54301D;
+            case "Белый" -> 0xE8E2D8;
+            default -> 0x221C1A;
+        };
+        matrices.push();
+        matrices.translate(dogPos.x, dogPos.y, dogPos.z);
+        matrices.scale(scale, scale, scale);
+        c.at(Vec3d.ZERO, dogYaw);
+        c.dog(dogStep, dogWalk, now, body);
+        matrices.pop();
+    }
+
+    static final Module OPTIM = new Module("optim", "Оптимизация игры", "FPS",
+            new Opt("Прорисовка", "Не менять", "4", "6", "8", "12", "16"),
+            new Opt("Симуляция", "Не менять", "5", "8", "12"),
+            new Opt("Частицы", "Не менять", "Минимум", "Меньше", "Все"),
+            new Opt("Облака", "Не менять", "Выкл", "Быстрые", "Красивые"),
+            new Opt("Тени существ", "Не менять", "Выкл", "Вкл"),
+            new Opt("Дальность существ", "Не менять", "50%", "75%", "100%"),
+            new Opt("Смешивание биомов", "Не менять", "0", "1", "2"),
+            new Opt("Макс. FPS", "Не менять", "60", "120", "240", "260"),
+            new Opt("Верт. синхронизация", "Не менять", "Выкл", "Вкл"));
+
+    // меняет обычные настройки игры; «Не менять» оставляет как есть
+    private static void optimize() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!OPTIM.on || mc.options == null) return;
+        var o = mc.options;
+        Opt[] v = OPTIM.opts;
+        if (v[0].i > 0) o.getViewDistance().setValue(Integer.parseInt(v[0].get()));
+        if (v[1].i > 0) o.getSimulationDistance().setValue(Integer.parseInt(v[1].get()));
+        if (v[2].i > 0) o.getParticles().setValue(v[2].i == 1 ? ParticlesMode.MINIMAL
+                : v[2].i == 2 ? ParticlesMode.DECREASED : ParticlesMode.ALL);
+        if (v[3].i > 0) o.getCloudRenderMode().setValue(v[3].i == 1 ? CloudRenderMode.OFF
+                : v[3].i == 2 ? CloudRenderMode.FAST : CloudRenderMode.FANCY);
+        if (v[4].i > 0) o.getEntityShadows().setValue(v[4].i == 2);
+        if (v[5].i > 0) o.getEntityDistanceScaling().setValue((double) percent(v[5]));
+        if (v[6].i > 0) o.getBiomeBlendRadius().setValue(Integer.parseInt(v[6].get()));
+        if (v[7].i > 0) o.getMaxFps().setValue(Integer.parseInt(v[7].get()));
+        if (v[8].i > 0) o.getEnableVsync().setValue(v[8].i == 2);
+        o.write();
+    }
+
     static {
         new Hud(EFFECTHUD, 6, 240);
         new Hud(TOTEM, 6, 190);
@@ -214,6 +426,7 @@ public class NeronVisuals implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         FONT.on = true;
+        MAINMENU.on = true;
         SOUNDS.on = true;
         load();
         WorldRenderEvents.AFTER_ENTITIES.register(NeronVisuals::renderWorld);
@@ -223,7 +436,21 @@ public class NeronVisuals implements ClientModInitializer {
         KeyBinding gpsKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "GPS: поставить точку", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_H, "NeronVisuals"));
 
+        KeyBinding lookKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "FreeLook (держать)", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "NeronVisuals"));
+
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            if (MAINMENU.on && mc.currentScreen instanceof TitleScreen) mc.setScreen(new Menu());
+            boolean hold = FREELOOK.on && lookKey.isPressed() && mc.player != null && mc.currentScreen == null;
+            if (hold && !looking) {
+                lookYaw = mc.player.getYaw();
+                lookPitch = mc.player.getPitch();
+                oldView = mc.options.getPerspective();
+                mc.options.setPerspective(Perspective.THIRD_PERSON_BACK);
+            } else if (!hold && looking) {
+                mc.options.setPerspective(oldView);
+            }
+            looking = hold;
             while (gpsKey.wasPressed()) if (GPS.on && mc.player != null) point = mc.player.getPos();
             while (menu.wasPressed()) mc.setScreen(new Gui());
             if (mc.player == null || mc.world == null || mc.isPaused()) return;
@@ -238,13 +465,8 @@ public class NeronVisuals implements ClientModInitializer {
                     && !player.hasStatusEffect(StatusEffects.WEAKNESS)) entity.discard();
             if (entity instanceof LivingEntity living) ATTACKED.put(living, System.currentTimeMillis());
             if (HIT.on) {
-                ParticleEffect fx = particle(HIT.opt(0), HIT.opt(2));
-                for (int i = 0; i < Integer.parseInt(HIT.opt(1)); i++) {
-                    spawn(mc, fx,
-                            entity.getX() + world.random.nextDouble() - 0.5,
-                            entity.getY() + world.random.nextDouble() * entity.getHeight(),
-                            entity.getZ() + world.random.nextDouble() - 0.5, 0, 0.05, 0);
-                }
+                HITS.add(new double[]{entity.getX(), entity.getY() + entity.getHeight() * 0.65, entity.getZ(),
+                        System.currentTimeMillis(), world.random.nextInt(100000)});
             }
             if (CRIT.on && player.fallDistance > 0 && !player.isOnGround() && !player.isTouchingWater()
                     && !player.isClimbing()) {
@@ -275,14 +497,36 @@ public class NeronVisuals implements ClientModInitializer {
 
         // редактор HUD, когда открыт чат
         ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            if (screen instanceof HandledScreen<?> handled) {
+                ScreenMouseEvents.allowMouseScroll(screen).register((s, mx, my, horizontal, vertical) -> {
+                    var slot = ((HandledScreenAccessor) handled).neron$focusedSlot();
+                    if (!SCROLLER.on || slot == null || !slot.hasStack()) return true;
+                    client.interactionManager.clickSlot(handled.getScreenHandler().syncId, slot.id, 0,
+                            SlotActionType.QUICK_MOVE, client.player);
+                    return false;
+                });
+            }
             if (!(screen instanceof ChatScreen)) return;
             drag = null;
+            popup = null;
             ScreenMouseEvents.allowMouseClick(screen).register((s, mx, my, button) -> {
+                if (popup != null) {
+                    int row = (int) Math.floor((my - popupY - 20) / 16);
+                    if (mx >= popupX && mx < popupX + 170 && my >= popupY && my < popupY + 24 + popup.opts.length * 16) {
+                        if (my >= popupY + 20 && row < popup.opts.length) {
+                            popup.opts[row].cycle(button == 1 ? -1 : 1);
+                            save();
+                        }
+                        return false;
+                    }
+                    popup = null;
+                }
                 Hud hud = at(mx, my);
                 if (hud == null) return true;
                 if (button == 1) {
-                    hud.m.open = true;
-                    client.setScreen(new Gui("HUD"));
+                    popup = hud.m;
+                    popupX = (int) Math.min(mx, s.width - 174);
+                    popupY = (int) Math.max(2, Math.min(my, s.height - 28 - popup.opts.length * 16));
                 } else {
                     drag = hud;
                     dragX = (int) mx - hud.x;
@@ -309,6 +553,19 @@ public class NeronVisuals implements ClientModInitializer {
                     drag.x = Math.max(0, Math.min(s.width - drag.w, mx - dragX));
                     drag.y = Math.max(0, Math.min(s.height - drag.h, my - dragY));
                 }
+                if (popup == null) return;
+                ctx.getMatrices().push();
+                ctx.getMatrices().translate(0, 0, 400);
+                round(ctx, popupX, popupY, 170, 24 + popup.opts.length * 16, 9, 0xF5121019);
+                txt(ctx, popup.title, popupX + 8, popupY + 6, 0xFF000000 | rgb(THEME.opt(0)));
+                for (int i = 0; i < popup.opts.length; i++) {
+                    int y = popupY + 20 + i * 16;
+                    Opt o = popup.opts[i];
+                    round(ctx, popupX + 4, y, 162, 15, 5, 0xFF1D1B29);
+                    txt(ctx, o.name, popupX + 9, y + 3, 0xFFBDB8D6);
+                    txt(ctx, o.get(), popupX + 161 - tw(o.get()), y + 3, 0xFFB894FF);
+                }
+                ctx.getMatrices().pop();
             });
         });
     }
@@ -353,13 +610,6 @@ public class NeronVisuals implements ClientModInitializer {
         double dx = p.getX() - p.prevX, dz = p.getZ() - p.prevZ;
         if (TRAILS.on && dx * dx + dz * dz > 0.001) {
             TRAIL.add(new double[]{p.getX(), p.getY(), p.getZ(), System.currentTimeMillis()});
-        }
-        if (AMBIENT.on) {
-            var fx = particle(AMBIENT.opt(0), AMBIENT.opt(2));
-            for (int i = 0; i < Integer.parseInt(AMBIENT.opt(1)); i++) {
-                spawn(mc, fx, p.getX() + r.nextDouble() * 16 - 8, p.getY() + r.nextDouble() * 5,
-                        p.getZ() + r.nextDouble() * 16 - 8, 0, 0.01, 0);
-            }
         }
         kills(mc);
         if (TIME.on) {
@@ -425,84 +675,8 @@ public class NeronVisuals implements ClientModInitializer {
                 }
             }
         }
-        float speed = Float.parseFloat(KILL.opt(2).replace("x", ""));
-        var effects = EFFECTS.iterator();
-        while (effects.hasNext()) {
-            Fx fx = effects.next();
-            fx.age += speed;
-            if (fx.age > 30 || !KILL.on) effects.remove();
-            else animate(mc, fx);
-        }
-    }
-
-    private static void animate(MinecraftClient mc, Fx f) {
-        var r = mc.world.random;
-        var dust = new DustParticleEffect(rgb(KILL.opt(1)), 1.2f);
-        double t = f.age / 30.0;
-        switch (KILL.opt(0)) {
-            case "Души" -> {
-                for (int i = 0; i < 3; i++) {
-                    double a = f.age * 0.4 + i * 2.1;
-                    spawn(mc, ParticleTypes.SOUL, f.x + Math.cos(a) * 0.6, f.y + t * 2.5, f.z + Math.sin(a) * 0.6, 0, 0.05, 0);
-                }
-            }
-            case "Молния" -> {
-                if (f.age > 8) return;
-                for (double h = 0; h < 10; h += 0.25) {
-                    spawn(mc, ParticleTypes.END_ROD, f.x + r.nextDouble() * 0.5 - 0.25, f.y + h,
-                            f.z + r.nextDouble() * 0.5 - 0.25, 0, 0, 0);
-                }
-            }
-            case "Осколки", "Фейерверк" -> {
-                if (f.age > 4) return;
-                ParticleEffect fx = KILL.opt(0).equals("Фейерверк") ? ParticleTypes.FIREWORK : ParticleTypes.END_ROD;
-                for (int i = 0; i < 30; i++) {
-                    spawn(mc, fx, f.x, f.y + f.height / 2, f.z,
-                            r.nextGaussian() * 0.15, r.nextGaussian() * 0.15, r.nextGaussian() * 0.15);
-                }
-            }
-            case "Воронка" -> {
-                for (int i = 0; i < 6; i++) {
-                    double a = f.age * 0.5 + i * Math.PI / 3, rad = 1.5 * (1 - t);
-                    spawn(mc, dust, f.x + Math.cos(a) * rad, f.y + t * f.height, f.z + Math.sin(a) * rad, 0, 0, 0);
-                }
-            }
-            case "Заморозка" -> {
-                for (int i = 0; i < 8; i++) {
-                    spawn(mc, ParticleTypes.SNOWFLAKE, f.x + r.nextDouble() * 0.8 - 0.4, f.y + r.nextDouble() * f.height,
-                            f.z + r.nextDouble() * 0.8 - 0.4, 0, 0, 0);
-                }
-            }
-            case "Бабочки" -> {
-                for (int i = 0; i < 6; i++) {
-                    double a = f.age * 0.25 + i * Math.PI / 3, rad = 0.5 + t;
-                    double x = f.x + Math.cos(a) * rad, z = f.z + Math.sin(a) * rad;
-                    double y = f.y + 0.5 + t * 2 + Math.sin(f.age * 0.6 + i) * 0.3;
-                    double wing = 0.1 + 0.1 * Math.abs(Math.sin(f.age));
-                    spawn(mc, dust, x - Math.sin(a) * wing, y, z + Math.cos(a) * wing, 0, 0, 0);
-                    spawn(mc, dust, x + Math.sin(a) * wing, y, z - Math.cos(a) * wing, 0, 0, 0);
-                }
-            }
-            case "Бездна" -> {
-                for (int i = 0; i < 20; i++) {
-                    spawn(mc, ParticleTypes.REVERSE_PORTAL, f.x, f.y + f.height / 2, f.z,
-                            r.nextGaussian() * 0.08, r.nextGaussian() * 0.08, r.nextGaussian() * 0.08);
-                }
-            }
-            case "Луч" -> {
-                for (double h = 0; h < 6; h += 0.4) spawn(mc, dust, f.x, f.y + h, f.z, 0, 0, 0);
-                for (int i = 0; i < 24; i++) {
-                    double a = i * Math.PI / 12, rad = 0.3 + t * 2;
-                    spawn(mc, dust, f.x + Math.cos(a) * rad, f.y + 0.05, f.z + Math.sin(a) * rad, 0, 0, 0);
-                }
-            }
-            default -> {
-                for (int i = 0; i < (int) (30 * (1 - t)) + 1; i++) {
-                    spawn(mc, dust, f.x + r.nextGaussian() * (0.2 + t), f.y + r.nextDouble() * f.height * (1 - t),
-                            f.z + r.nextGaussian() * (0.2 + t), 0, 0, 0);
-                }
-            }
-        }
+        float speed = Float.parseFloat(KILL.opt(2).replace("x", "")) * percent(VIS.opts[2]);
+        EFFECTS.removeIf(fx -> !KILL.on || (System.currentTimeMillis() - fx.start) * speed > 1800);
     }
 
     private static void extras(MinecraftClient mc) {
@@ -607,7 +781,7 @@ public class NeronVisuals implements ClientModInitializer {
             int alpha = (int) (220 * (1 - t));
             int c = rgb(JUMP.opt(0));
             band(out, matrices, r[0], r[1], r[2], radius * 0.7, radius, c, 0, alpha);
-            band(out, matrices, r[0], r[1], r[2], radius, radius + 0.06, c, alpha, alpha);
+            new Glow(out, matrices, context.camera(), percent(VIS.opts[0])).ring(new Vec3d(r[0], r[1] + 0.01, r[2]), radius, 0.14, c, alpha);
         }
 
         TRAIL.removeIf(q -> !TRAILS.on || now - q[3] > 600);
@@ -638,36 +812,8 @@ public class NeronVisuals implements ClientModInitializer {
             band(out, matrices, me.x, y, me.z, 0.24, 0.34, c, 255, 255);
             band(out, matrices, me.x, y, me.z, 0.34, 0.48, c, 140, 0);
         }
-        if (RING.on && target != null && !target.isRemoved() && now - targetTime < 2000) {
-            Vec3d at = target.getLerpedPos(delta);
-            int c = rgb(RING.opt(0));
-            double wave = (Math.sin(now / 350.0) + 1) / 2 * target.getHeight();
-            switch (RING.opt(1)) {
-                case "Спираль" -> {
-                    for (int i = 0; i < 60; i++) {
-                        double a1 = i * 0.25 + now / 250.0, a2 = a1 + 0.25, h = target.getHeight() / 60;
-                        line(out, matrices, at.add(Math.cos(a1) * 0.7, i * h, Math.sin(a1) * 0.7),
-                                at.add(Math.cos(a2) * 0.7, (i + 1) * h, Math.sin(a2) * 0.7), 0xFF000000 | c);
-                    }
-                }
-                case "Корона" -> {
-                    double y = at.y + target.getHeight() + 0.25;
-                    for (int i = 0; i < 8; i++) {
-                        Vec3d a = around(at.x, y, at.z, 0.45, i, 8), b = around(at.x, y, at.z, 0.45, i + 1, 8);
-                        Vec3d tip = around(at.x, y + 0.3, at.z, 0.45, i * 2 + 1, 16);
-                        quad(out, matrices, 0xD0000000 | c, 0xD0000000 | c, a, b, tip, tip);
-                    }
-                }
-                default -> {
-                    double tail = Math.cos(now / 350.0) * -0.35;
-                    for (int i = 0; i < 48; i++) {
-                        Vec3d a = around(at.x, at.y + wave, at.z, 0.75, i, 48), b = around(at.x, at.y + wave, at.z, 0.75, i + 1, 48);
-                        quad(out, matrices, 0xB0000000 | c, c, a, b, b.add(0, tail, 0), a.add(0, tail, 0));
-                        line(out, matrices, a, b, 0xFF000000 | c);
-                    }
-                }
-            }
-        }
+        renderGlow(context, out, matrices, delta, now);
+        cosmetics(out, matrices, delta, now);
         if (BLOCK.on && mc.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
             Box box = new Box(hit.getBlockPos()).expand(0.003);
             int c = rgb(BLOCK.opt(0));
@@ -700,6 +846,114 @@ public class NeronVisuals implements ClientModInitializer {
             }
         }
         matrices.pop();
+    }
+
+    private static void renderGlow(WorldRenderContext context, VertexConsumerProvider out, MatrixStack matrices,
+                                   float delta, long now) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        Glow glow = new Glow(out, matrices, context.camera(), percent(VIS.opts[0]));
+        double size = percent(VIS.opts[1]);
+        float speed = percent(VIS.opts[2]);
+
+        HITS.removeIf(h -> !HIT.on || (now - h[3]) * speed > 900);
+        for (double[] h : HITS) {
+            double t = (now - h[3]) * speed / 900, alpha = 255 * (1 - t);
+            var random = new java.util.Random((long) h[4]);
+            int c = rgb(HIT.opt(2));
+            Vec3d at = new Vec3d(h[0], h[1], h[2]);
+            glow.bubble(at, (0.15 + t * 0.9) * size, c, alpha);
+            for (int i = 0; i < Integer.parseInt(HIT.opt(1)); i++) {
+                Vec3d dir = new Vec3d(random.nextGaussian(), random.nextGaussian(), random.nextGaussian()).normalize();
+                Vec3d pos = at.add(dir.multiply((1 - (1 - t) * (1 - t)) * (0.5 + random.nextDouble()))).add(0, -t * t * 0.5, 0);
+                switch (HIT.opt(0)) {
+                    case "Звёзды" -> glow.star(pos, 0.16 * size, t * 5, c, alpha);
+                    case "Кубики" -> glow.cube(pos, 0.06 * size, t * 7 + i, c, alpha);
+                    case "Шары" -> glow.orb(pos, 0.16 * size, c, alpha);
+                    default -> {
+                        glow.bubble(pos, 0.1 * size, c, alpha);
+                        glow.orb(pos, 0.07 * size, c, alpha * 0.5);
+                    }
+                }
+            }
+        }
+
+        for (Fx fx : EFFECTS) {
+            double speedKill = Float.parseFloat(KILL.opt(2).replace("x", "")) * speed;
+            double t = Math.min(1, (now - fx.start) * speedKill / 1800);
+            glow.kill(KILL.opt(0), new Vec3d(fx.x, fx.y, fx.z), fx.height, t, rgb(KILL.opt(1)), fx.start);
+        }
+
+        if (AMBIENT.on) {
+            Vec3d center = mc.player.getLerpedPos(delta);
+            int c = rgb(AMBIENT.opt(2));
+            for (int i = 0; i < Integer.parseInt(AMBIENT.opt(1)); i++) {
+                // точки закреплены в мире и повторяются каждые 24 блока
+                double x = wrap(i * 7.31 + Math.sin(now / 3000.0 + i), center.x);
+                double z = wrap(i * 13.77 + Math.cos(now / 3500.0 + i), center.z);
+                double rise = (i * 0.37 + now * speed / 9000.0) % 1;
+                Vec3d pos = new Vec3d(x, center.y - 2 + rise * 9, z);
+                double alpha = 200 * Math.sin(rise * Math.PI);
+                switch (AMBIENT.opt(0)) {
+                    case "Звёзды" -> glow.star(pos, 0.12 * size, now / 900.0 + i, c, alpha);
+                    case "Кубики" -> glow.cube(pos, 0.05 * size, now / 700.0 + i, c, alpha);
+                    default -> glow.orb(pos, 0.14 * size, c, alpha);
+                }
+            }
+        }
+
+        if (RING.on && target != null && !target.isRemoved() && now - targetTime < 2000) {
+            Vec3d at = target.getLerpedPos(delta);
+            double height = target.getHeight();
+            int c = rgb(RING.opt(0));
+            double turn = now * speed / 350.0;
+            switch (RING.opt(1)) {
+                case "Спираль" -> {
+                    for (int k = 0; k < 3; k++) {
+                        for (int i = 0; i < 16; i++) {
+                            double a = turn + k * 2.09 - i * 0.14;
+                            double y = height / 2 + Math.sin(turn * 0.6 + k * 2.09 - i * 0.1) * height / 2;
+                            glow.orb(at.add(Math.cos(a) * 0.7, y, Math.sin(a) * 0.7), 0.17 * size * (1 - i / 18.0), c, 230 * (1 - i / 16.0));
+                        }
+                    }
+                }
+                case "Корона" -> {
+                    for (int i = 0; i < 8; i++) {
+                        double a = turn * 0.4 + i * 0.785;
+                        Vec3d pos = at.add(Math.cos(a) * 0.5, height + 0.35, Math.sin(a) * 0.5);
+                        glow.beam(pos, pos.add(0, 0.3, 0), 0.08 * size, c, 230);
+                        glow.ring(at.add(0, height + 0.35, 0), 0.5, 0.05, c, 40);
+                    }
+                }
+                case "Звёзды" -> {
+                    for (int i = 0; i < 12; i++) {
+                        double a = turn * 0.5 + i * 0.52;
+                        double y = height * ((i * 0.31 + turn * 0.08) % 1);
+                        glow.star(at.add(Math.cos(a) * 0.8, y, Math.sin(a) * 0.8), 0.22 * size, turn + i, c, 230);
+                    }
+                }
+                case "Кристаллы" -> {
+                    for (int i = 0; i < 6; i++) {
+                        double a = turn * 0.4 + i * 1.047;
+                        Vec3d pos = at.add(Math.cos(a) * 0.85, height / 2 + Math.sin(turn + i) * 0.3, Math.sin(a) * 0.85);
+                        glow.cube(pos, 0.09 * size, turn + i, c, 220);
+                        glow.orb(pos, 0.3 * size, c, 90);
+                    }
+                }
+                default -> {
+                    double y = (Math.sin(turn) + 1) / 2 * height;
+                    glow.ring(at.add(0, y, 0), 0.75, 0.08, c, 255);
+                    for (int i = 0; i < 48; i++) {
+                        double a = i * Math.PI / 24, b = (i + 1) * Math.PI / 24, tail = -Math.cos(turn) * 0.45;
+                        Vec3d p1 = at.add(Math.cos(a) * 0.75, y, Math.sin(a) * 0.75), p2 = at.add(Math.cos(b) * 0.75, y, Math.sin(b) * 0.75);
+                        glow.quad(p1, p2, p2.add(0, tail, 0), p1.add(0, tail, 0), c, 170, 0);
+                    }
+                }
+            }
+        }
+    }
+
+    private static double wrap(double point, double center) {
+        return center + Math.floorMod((long) ((point - center) * 1000), 24000L) / 1000.0 - 12;
     }
 
     private static Vec3d around(double x, double y, double z, double radius, int i, int n) {
@@ -933,7 +1187,7 @@ public class NeronVisuals implements ClientModInitializer {
         public void render(DrawContext ctx, int mx, int my, float delta) {
             int x = left(), y = top();
             ctx.fill(0, 0, width, height, 0x80000000);
-            round(ctx, x, y, 320, 200, 12, 0xF0141220);
+            round(ctx, x, y, 320, 200, 12, 0xF50D0C13);
             txt(ctx, "§lNeronVisuals", x + 12, y + 10, 0xFF000000 | rgb(THEME.opt(0)));
             for (int i = 0; i < CATS.length; i++) {
                 if (CATS[i].equals(cat)) round(ctx, x + 8, y + 30 + i * 22, 76, 18, 6, 0x80000000 | rgb(THEME.opt(0)));
@@ -944,11 +1198,12 @@ public class NeronVisuals implements ClientModInitializer {
             int row = y + 28 - scroll;
             for (Module m : ALL) {
                 if (!m.cat.equals(cat)) continue;
-                round(ctx, x + 92, row, 220, 20, 7, 0xFF221F33);
-                txt(ctx, m.title, x + 100, row + 6, m.on ? 0xFFFFFFFF : 0xFF9A96AD);
-                round(ctx, x + 282, row + 5, 22, 10, 5, m.on ? 0xFF9B5CFF : 0xFF454158);
-                round(ctx, x + (m.on ? 295 : 283), row + 6, 8, 8, 4, 0xFFFFFFFF);
-                row += 23;
+                round(ctx, x + 92, row, 220, 28, 8, 0xFF1C1A27);
+                txt(ctx, m.title, x + 100, row + 4, m.on ? 0xFFFFFFFF : 0xFFBDB8D6);
+                txt(ctx, about(m), x + 100, row + 16, 0xFF6F6B85);
+                round(ctx, x + 282, row + 9, 22, 10, 5, m.on ? 0xFF9B5CFF : 0xFF454158);
+                round(ctx, x + (m.on ? 295 : 283), row + 10, 8, 8, 4, 0xFFFFFFFF);
+                row += 31;
                 if (!m.open) continue;
                 for (Opt o : m.opts) {
                     round(ctx, x + 102, row, 210, 16, 5, 0xFF1B1928);
@@ -975,12 +1230,12 @@ public class NeronVisuals implements ClientModInitializer {
             int row = y + 28 - scroll;
             for (Module m : ALL) {
                 if (!m.cat.equals(cat)) continue;
-                if (my >= row && my < row + 20) {
+                if (my >= row && my < row + 28) {
                     if (button == 1) m.open = !m.open;
                     else toggle(m);
                     return true;
                 }
-                row += 23;
+                row += 31;
                 if (!m.open) continue;
                 for (Opt o : m.opts) {
                     if (my >= row && my < row + 16) {
@@ -998,7 +1253,7 @@ public class NeronVisuals implements ClientModInitializer {
         public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
             int total = 0;
             for (Module m : ALL) {
-                if (m.cat.equals(cat)) total += 23 + (m.open ? m.opts.length * 18 : 0);
+                if (m.cat.equals(cat)) total += 31 + (m.open ? m.opts.length * 18 : 0);
             }
             scroll = Math.max(0, Math.min(Math.max(0, total - 164), scroll - (int) (vertical * 18)));
             return true;
@@ -1046,6 +1301,7 @@ public class NeronVisuals implements ClientModInitializer {
     }
 
     private static void save() {
+        optimize();
         Properties p = new Properties();
         for (Module m : ALL) {
             p.setProperty(m.id, String.valueOf(m.on));
