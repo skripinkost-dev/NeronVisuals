@@ -62,6 +62,141 @@ class Cosmetics {
         box(-0.22, -0.02, -0.76, 0.22, 0.02, -0.72, dark);
     }
 
+    /** бочка с крыльями и курицей-пилотом */
+    void barrel(long now) {
+        int wood = 0x9A6A3A, hoop = 0x4A4A50, plank = 0xC09A64;
+        for (int i = 0; i < 10; i++) {
+            double a = i * Math.PI / 5, b = (i + 1) * Math.PI / 5;
+            double x1 = Math.cos(a) * 0.38, y1 = Math.sin(a) * 0.38, x2 = Math.cos(b) * 0.38, y2 = Math.sin(b) * 0.38;
+            int color = shade(wood, 0.75 + 0.45 * Math.max(0, Math.sin(a)));
+            quad(v(x1, y1, -0.65), v(x2, y2, -0.65), v(x2, y2, 0.65), v(x1, y1, 0.65), color);
+            quad(v(0, 0, 0.65), v(x1, y1, 0.65), v(x2, y2, 0.65), v(0, 0, 0.65), shade(hoop, 1.4));
+            for (double z : new double[]{-0.5, 0.42}) {
+                quad(v(x1 * 1.04, y1 * 1.04, z), v(x2 * 1.04, y2 * 1.04, z), v(x2 * 1.04, y2 * 1.04, z + 0.09),
+                        v(x1 * 1.04, y1 * 1.04, z + 0.09), shade(hoop, 1));
+            }
+        }
+        box(-1.25, 0.3, -0.15, 1.25, 0.36, 0.2, plank);
+        double spin = now / 40.0;
+        for (int i = 0; i < 3; i++) {
+            double a = spin + i * Math.PI * 2 / 3;
+            quad(v(0, 0, 0.72), v(Math.cos(a - 0.12) * 0.6, Math.sin(a - 0.12) * 0.6, 0.72),
+                    v(Math.cos(a + 0.12) * 0.6, Math.sin(a + 0.12) * 0.6, 0.72), v(0, 0, 0.72), shade(hoop, 0.7));
+        }
+        box(-0.16, 0.34, -0.3, 0.16, 0.68, 0.02, 0xF2F2F2);
+        box(-0.12, 0.66, -0.1, 0.12, 0.94, 0.14, 0xFFFFFF);
+        box(-0.09, 0.72, 0.14, 0.09, 0.8, 0.26, 0xF0A020);
+        box(-0.03, 0.94, -0.04, 0.03, 1.02, 0.1, 0xD02828);
+        box(-0.125, 0.82, 0.04, -0.12, 0.88, 0.1, 0x101010);
+        box(0.12, 0.82, 0.04, 0.125, 0.88, 0.1, 0x101010);
+    }
+
+    /** своё 3D-тело: робот, сыр или звезда; step — фаза шага */
+    void body(String type, double step, double walk) {
+        double swing = Math.sin(step) * 0.22 * walk;
+        boolean cheese = type.equals("Сыр"), star = type.equals("Звезда");
+        int main = cheese ? 0xF5C542 : star ? 0xFF8FB8 : 0x9AA7B8;
+        int dark = cheese ? 0x5A3B14 : star ? 0x6A2443 : 0x2E3540;
+        for (int s = -1; s <= 1; s += 2) {
+            double k = swing * s;
+            box(s * 0.08, 0.3, -0.07 + k * 0.5, s * 0.22, 0.7, 0.07 + k * 0.5, dark);
+            box(s * 0.07, 0, -0.08 + k, s * 0.24, 0.3, 0.12 + k, dark);
+            box(s * 0.34, 0.9, -0.07 - k, s * 0.48, 1.3, 0.07 - k, main);
+            box(s * 0.35, 0.74, -0.06 - k * 1.4, s * 0.47, 0.9, 0.06 - k * 1.4, dark);
+        }
+        if (star) {
+            box(-0.2, 0.7, -0.14, 0.2, 1.35, 0.14, main);
+            quad(v(-0.2, 1.35, 0), v(0, 1.95, 0), v(0, 1.95, 0), v(0.2, 1.35, 0), shade(main, 1.15));
+            for (int s = -1; s <= 1; s += 2) {
+                quad(v(s * 0.2, 1.3, 0), v(s * 0.72, 1.3, 0), v(s * 0.72, 1.3, 0), v(s * 0.2, 1.02, 0), shade(main, 0.95));
+                quad(v(s * 0.2, 1.02, 0), v(s * 0.45, 0.55, 0), v(s * 0.45, 0.55, 0), v(0, 0.75, 0), shade(main, 0.85));
+            }
+        } else {
+            box(-0.32, 0.7, -0.16, 0.32, cheese ? 1.75 : 1.35, 0.16, main);
+        }
+        if (cheese) {
+            double[][] holes = {{-0.24, 0.8}, {0.14, 0.9}, {-0.05, 1.05}, {0.18, 1.62}, {-0.26, 1.58}};
+            for (double[] h : holes) box(h[0], h[1], 0.155, h[0] + 0.1, h[1] + 0.09, 0.165, 0xC9921F);
+        } else if (!star) {
+            box(-0.25, 1.38, -0.22, 0.25, 1.8, 0.22, main);
+            box(-0.02, 1.8, -0.02, 0.02, 2.0, 0.02, dark);
+            box(-0.06, 1.98, -0.06, 0.06, 2.1, 0.06, 0xFF4050);
+            box(-0.18, 0.9, 0.16, 0.18, 1.15, 0.17, 0x35C8FF);
+        }
+        double face = star ? 0.145 : cheese ? 0.166 : 0.225, eye = cheese ? 1.4 : star ? 1.18 : 1.57;
+        for (int s = -1; s <= 1; s += 2) {
+            box(s * 0.04, eye, face, s * 0.16, eye + 0.12, face + 0.005, 0xFFFFFF);
+            box(s * 0.07, eye + 0.03, face + 0.005, s * 0.13, eye + 0.09, face + 0.01, 0x15151A);
+        }
+        box(-0.1, eye - 0.13, face, 0.1, eye - 0.09, face + 0.006, dark);
+    }
+
+    void headwear(String type, double top) {
+        int gold = 0xF5C542;
+        if (type.equals("Корона")) {
+            box(-0.27, top, -0.27, 0.27, top + 0.09, 0.27, gold);
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    if (x == 0 && z == 0) continue;
+                    box(x * 0.22 - 0.045, top + 0.09, z * 0.22 - 0.045, x * 0.22 + 0.045, top + 0.22, z * 0.22 + 0.045, gold);
+                }
+            }
+            box(-0.05, top + 0.01, 0.27, 0.05, top + 0.08, 0.29, 0xE0304A);
+        } else if (type.equals("Рожки")) {
+            for (int s = -1; s <= 1; s += 2) {
+                box(s * 0.12, top - 0.03, 0.05, s * 0.23, top + 0.1, 0.16, 0x8A1F2D);
+                box(s * 0.17, top + 0.1, 0.07, s * 0.26, top + 0.22, 0.14, 0xB8293B);
+                box(s * 0.23, top + 0.22, 0.09, s * 0.29, top + 0.32, 0.13, 0xE8E0D8);
+            }
+        } else {
+            box(-0.36, top, -0.36, 0.36, top + 0.05, 0.36, 0x17151C);
+            box(-0.22, top + 0.05, -0.22, 0.22, top + 0.45, 0.22, 0x17151C);
+            box(-0.23, top + 0.08, -0.23, 0.23, top + 0.15, 0.23, 0x9B5CFF);
+        }
+    }
+
+    /** меч наискосок за спиной */
+    void backSword(double y, int rgb) {
+        for (int i = 0; i < 14; i++) {
+            double x = -0.42 + i * 0.062, h = y - 0.8 + i * 0.062;
+            int color = i < 3 ? 0x5A3B22 : rgb;
+            box(x, h, -0.24, x + 0.09, h + 0.09, -0.18, color);
+            if (i == 3) {
+                box(x - 0.09, h + 0.06, -0.25, x + 0.01, h + 0.16, -0.17, 0xF5C542);
+                box(x + 0.07, h - 0.08, -0.25, x + 0.17, h + 0.02, -0.17, 0xF5C542);
+            }
+        }
+    }
+
+    /** маленький дракон */
+    void dragon(long now) {
+        int body = 0x6A3FB5, belly = 0xC9A6FF;
+        double flap = Math.sin(now / 110.0) * 0.18;
+        box(-0.09, -0.08, -0.17, 0.09, 0.09, 0.17, body);
+        box(-0.07, -0.1, -0.12, 0.07, -0.07, 0.14, belly);
+        box(-0.09, 0.04, 0.16, 0.09, 0.2, 0.33, body);
+        box(-0.06, 0.04, 0.33, 0.06, 0.11, 0.42, belly);
+        for (int s = -1; s <= 1; s += 2) {
+            box(s * 0.03, 0.2, 0.18, s * 0.06, 0.28, 0.22, 0xF5C542);
+            box(s * 0.04, 0.12, 0.331, s * 0.075, 0.16, 0.34, 0xFFE24A);
+            quad(v(s * 0.09, 0.05, 0.1), v(s * 0.55, 0.12 + flap, 0.02), v(s * 0.42, 0.0 + flap * 0.6, -0.22), v(s * 0.09, 0.02, -0.1), shade(belly, s > 0 ? 1 : 0.85));
+        }
+        for (int i = 0; i < 4; i++) {
+            double w = 0.05 - i * 0.01, z = -0.17 - i * 0.09, x = Math.sin(now / 200.0 + i) * 0.03 * i;
+            box(x - w, -w, z - 0.09, x + w, w, z, body);
+        }
+    }
+
+    /** пятна гепарда поверх питомца */
+    void spots() {
+        double[][] at = {{0.16, -0.3}, {0.3, -0.18}, {0.19, -0.05}, {0.31, 0.06}, {0.2, 0.18}};
+        for (double[] p : at) {
+            box(-0.136, p[0], p[1], -0.13, p[0] + 0.05, p[1] + 0.06, 0x3A2410);
+            box(0.13, p[0], p[1], 0.136, p[0] + 0.05, p[1] + 0.06, 0x3A2410);
+            box(-0.05, 0.381, p[1], 0.01, 0.386, p[1] + 0.05, 0x3A2410);
+        }
+    }
+
     void chunk(double s, int rgb) { box(-s, -s, -s, s, s, s, rgb); }
 
     void smoke(Vec3d p, Vec3d side, Vec3d up, double r, int alpha) {

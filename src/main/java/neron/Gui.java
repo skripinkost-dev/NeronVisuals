@@ -63,7 +63,7 @@ class Gui extends Screen {
     }
 
     private static void toggleSwitch(DrawContext ctx, int x, int y, boolean on) {
-        box(ctx, x, y, 24, 12, 6, 0x60FFFFFF, on ? 0xFF8D8A9C : 0xFF23212B);
+        box(ctx, x, y, 24, 12, 6, 0x60FFFFFF, on ? 0xFFB48CFF : 0x60101118);
         round(ctx, x + (on ? 13 : 3), y + 2, 8, 8, 4, on ? 0xFFFFFFFF : 0xFF9B98A8);
     }
 
@@ -91,8 +91,8 @@ class Gui extends Screen {
     @Override
     public void render(DrawContext ctx, int mx, int my, float delta) {
         int x = left(), y = top();
-        ctx.fill(0, 0, width, height, 0x60000000);
-        box(ctx, x, y, W, H, 12, 0x40FFFFFF, 0xF20C0B11);
+        renderBackground(ctx, mx, my, delta);
+        box(ctx, x, y, W, H, 12, 0x30FFFFFF, 0x9A23242E);
         // боковая панель
         box(ctx, x + 8, y + 7, 22, 22, 7, 0x50FFFFFF, 0xFF1B1924);
         txt(ctx, "§lN", x + 19 - tw("§lN") / 2, y + 14, 0xFFFFFFFF);
@@ -106,19 +106,28 @@ class Gui extends Screen {
             boolean sel = query.isEmpty() && NeronVisuals.CATS[i].equals(cat);
             int ty = y + tabY(i);
             if (sel) {
-                box(ctx, x + 8, ty, 94, 19, 7, 0x40FFFFFF, 0xFF24222D);
+                box(ctx, x + 8, ty, 94, 19, 7, 0x30B48CFF, 0x50685890);
                 round(ctx, x + 11, ty + 5, 2, 9, 1, 0xFFFFFFFF);
             }
             int icon = sel ? 0xFFFFFFFF : 0xFF9B98A8;
             for (int k = 0; k < 4; k++) round(ctx, x + 18 + (k % 2) * 5, ty + 5 + (k / 2) * 5, 4, 4, i % 3, icon);
             txt(ctx, NeronVisuals.CATS[i], x + 34, ty + 6, icon);
+            String tab = NeronVisuals.CATS[i];
+            long count = NeronVisuals.ALL.stream().filter(m -> m.cat.equals(tab)).count();
+            if (count > 0) txt(ctx, "" + count, x + 98 - tw("" + count), ty + 6, 0xFF8A87A0);
+        }
+        // цвет темы кружками, как палитра
+        for (int i = 0; i < 6; i++) {
+            int dot = x + 11 + i * 16;
+            if (NeronVisuals.THEME.opts[0].i == i) round(ctx, dot - 2, y + H - 50, 12, 12, 6, 0xC0FFFFFF);
+            round(ctx, dot, y + H - 48, 8, 8, 4, 0xFF000000 | NeronVisuals.rgb(NeronVisuals.THEME.opts[0].values[i]));
         }
         ctx.fill(x + 1, y + H - 34, x + 109, y + H - 33, 0x20FFFFFF);
         if (client.player != null) PlayerSkinDrawer.draw(ctx, client.player.getSkinTextures(), x + 9, y + H - 27, 20);
         txt(ctx, textRenderer.trimToWidth(client.getSession().getUsername(), 70), x + 34, y + H - 26, 0xFFFFFFFF);
         txt(ctx, "Active", x + 34, y + H - 16, 0xFF77738C);
 
-        box(ctx, x + 118, y + 8, W - 126, 20, 8, 0x25FFFFFF, 0xFF15131C);
+        box(ctx, x + 118, y + 8, W - 126, 20, 8, 0x25FFFFFF, 0x55101118);
         boolean blink = System.currentTimeMillis() / 500 % 2 == 0;
         txt(ctx, binding != null ? "Нажми клавишу для «" + binding.title + "» (Delete: убрать)"
                         : query.isEmpty() ? "Поиск функции..." : query + (blink ? "_" : ""),
@@ -140,7 +149,7 @@ class Gui extends Screen {
                 String name = names.get(i);
                 int cy = y + 82 + i * 36 - scroll;
                 boolean active = name.equals(NeronVisuals.activeConfig);
-                box(ctx, x + 118, cy, W - 126, 32, 9, active ? 0x70FFFFFF : 0x25FFFFFF, active ? 0xFF282631 : 0xFF17151E);
+                box(ctx, x + 118, cy, W - 126, 32, 9, active ? 0x70B48CFF : 0x18FFFFFF, active ? 0x60484058 : 0x55101118);
                 txt(ctx, textRenderer.trimToWidth(name, 130), x + 126, cy + 6, 0xFFFFFFFF);
                 txt(ctx, active ? "• Активен" : "Нажми «Выбрать»", x + 126, cy + 19, active ? 0xFF4ADE80 : 0xFF77738C);
                 if (!active) button(ctx, x + W - 148, cy + 6, 54, "Выбрать");
@@ -154,7 +163,7 @@ class Gui extends Screen {
             for (int i = 0; i < list.size(); i++) {
                 Module m = list.get(i);
                 int cx = x + 118 + (i % columns()) * 160, cy = y + 36 + i / columns() * 62 - scroll;
-                box(ctx, cx, cy, 154, 58, 10, m == settings ? 0x90FFFFFF : 0x25FFFFFF, 0xFF17151E);
+                box(ctx, cx, cy, 154, 58, 10, m == settings ? 0xB0B48CFF : 0x18FFFFFF, 0x55101118);
                 round(ctx, cx + 8, cy + 10, 3, 3, 1, m.on ? 0xFFFFFFFF : 0xFF77738C);
                 txt(ctx, textRenderer.trimToWidth(m.title, 130), cx + 15, cy + 6, m.on ? 0xFFFFFFFF : 0xFFC9C6D6);
                 txt(ctx, textRenderer.trimToWidth("ⓘ " + NeronVisuals.about(m), 140), cx + 8, cy + 20, 0xFF77738C);
@@ -185,7 +194,7 @@ class Gui extends Screen {
     }
 
     private void renderSettings(DrawContext ctx, int px, int py) {
-        box(ctx, px, py, 156, H - 42, 10, 0x40FFFFFF, 0xFF121018);
+        box(ctx, px, py, 156, H - 42, 10, 0x30FFFFFF, 0xB0191A22);
         txt(ctx, textRenderer.trimToWidth(settings.title, 120), px + 8, py + 7, 0xFFFFFFFF);
         txt(ctx, "✕", px + 142, py + 7, 0xFF9B98A8);
         ctx.enableScissor(px + 2, py + 20, px + 154, py + H - 46);
@@ -195,7 +204,7 @@ class Gui extends Screen {
         for (Opt o : settings.opts) {
             int h = rowHeight(o);
             boolean bool = o.values.length == 2 && o.values[0].equals("Да");
-            box(ctx, px + 4, row, 148, h, 8, bool && o.yes() ? 0x50FFFFFF : 0x20FFFFFF, bool && o.yes() ? 0xFF282631 : 0xFF19171F);
+            box(ctx, px + 4, row, 148, h, 8, bool && o.yes() ? 0x50FFFFFF : 0x20FFFFFF, bool && o.yes() ? 0x60484058 : 0x50101118);
             txt(ctx, textRenderer.trimToWidth(o.name, bool ? 108 : 90), px + 11, row + 7, 0xFFE2DFEE);
             if (bool) {
                 toggleSwitch(ctx, px + 122, row + 5, o.yes());
@@ -239,6 +248,13 @@ class Gui extends Screen {
             return true;
         }
         binding = null;
+        for (int i = 0; i < 6; i++) {
+            if (in(mx, my, x + 9 + i * 16, y + H - 50, 12, 12)) {
+                NeronVisuals.THEME.opts[0].i = i;
+                NeronVisuals.save();
+                return true;
+            }
+        }
         for (int i = 0; i < NeronVisuals.CATS.length; i++) {
             if (in(mx, my, x + 8, y + tabY(i), 94, 19)) {
                 cat = NeronVisuals.CATS[i];

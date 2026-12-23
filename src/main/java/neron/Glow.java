@@ -122,6 +122,58 @@ class Glow {
         }
     }
 
+    /** белая дуга удара: тонкая на концах, широкая в середине */
+    void slash(Vec3d center, double radius, double start, double tilt, double alpha, int rgb) {
+        Vec3d prevA = null, prevB = null;
+        for (int i = 0; i <= 20; i++) {
+            double k = i / 20.0, a = start + k * 3.6, w = Math.sin(k * Math.PI) * radius * 0.22;
+            Vec3d dir = right.multiply(Math.cos(a)).add(up.multiply(Math.sin(a) * Math.cos(tilt)))
+                    .add(0, Math.sin(a) * Math.sin(tilt) * 0.5, 0);
+            Vec3d outer = center.add(dir.multiply(radius)), inner = center.add(dir.multiply(radius - w));
+            if (prevA != null) {
+                quad(prevA, outer, inner, prevB, 0xFFFFFF, alpha * k, alpha * k * 0.5);
+                quad(prevA, outer, outer.add(dir.multiply(0.12)), prevA.add(dir.multiply(0.12)), rgb, alpha * k * 0.6, 0);
+            }
+            prevA = outer;
+            prevB = inner;
+        }
+    }
+
+    /** дерево сакуры вырастает и роняет лепестки */
+    void sakura(Vec3d base, double t, long seed) {
+        Random r = new Random(seed);
+        double grow = Math.min(1, t * 2.5), fade = 255 * (t < 0.75 ? 1 : (1 - t) * 4);
+        Vec3d top = base.add(0, 2.4 * grow, 0);
+        beam(base, top, 0.18, 0x8A4A5A, fade);
+        for (int i = 0; i < 6; i++) beam(base.add(0, 1.4 * grow, 0), top.add(Math.cos(i) * grow, Math.sin(i * 2) * 0.4, Math.sin(i) * grow), 0.07, 0x8A4A5A, fade);
+        for (int i = 0; i < 90; i++) {
+            Vec3d p = top.add(r.nextGaussian() * 0.65 * grow, r.nextGaussian() * 0.35 * grow + 0.2, r.nextGaussian() * 0.65 * grow);
+            orb(p, 0.17 * grow, i % 4 == 0 ? 0xFFD6E8 : 0xFF5FA8, fade * 0.65);
+        }
+        for (int i = 0; i < 30; i++) {
+            double fall = (t * 1.5 + r.nextDouble()) % 1;
+            star(top.add(r.nextGaussian() + Math.sin(fall * 8 + i) * 0.3, -fall * 2.4, r.nextGaussian()), 0.09, fall * 9, 0xFF8AC0, fade * grow);
+        }
+    }
+
+    /** клетка из наклонных вращающихся колец */
+    void spectre(Vec3d base, double height, double t, int rgb) {
+        double fade = 255 * (1 - t * t), r = 1.1 - t * 0.5;
+        Vec3d mid = base.add(0, height / 2, 0);
+        for (int k = 0; k < 4; k++) {
+            double turn = t * 12 + k * Math.PI / 4;
+            Vec3d u = new Vec3d(Math.cos(turn), 0, Math.sin(turn)), prev = null;
+            for (int i = 0; i <= 32; i++) {
+                double a = i * Math.PI / 16;
+                Vec3d p = mid.add(u.multiply(Math.cos(a) * r)).add(0, Math.sin(a) * r * 1.2, 0);
+                if (prev != null) beam(prev, p, 0.05, rgb, fade);
+                prev = p;
+            }
+        }
+        ring(base.add(0, 0.05, 0), r, 0.2, rgb, fade);
+        orb(mid, 0.7, rgb, fade * 0.7);
+    }
+
     /** килл-эффект, t от 0 до 1 */
     void kill(String type, Vec3d base, double height, double t, int rgb, long seed) {
         Random r = new Random(seed);

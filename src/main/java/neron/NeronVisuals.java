@@ -32,6 +32,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.particle.DustParticleEffect;
 import net.minecraft.particle.ParticleEffect;
 import net.minecraft.particle.ParticleTypes;
+import net.minecraft.sound.SoundEvent;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
@@ -43,6 +44,11 @@ import net.minecraft.client.option.Perspective;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
+import net.minecraft.client.network.AbstractClientPlayerEntity;
+import net.minecraft.item.CrossbowItem;
+import net.minecraft.client.texture.NativeImage;
+import net.minecraft.client.texture.NativeImageBackedTexture;
+import net.minecraft.client.util.SkinTextures;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
@@ -110,7 +116,7 @@ public class NeronVisuals implements ClientModInitializer {
     static final List<Hud> HUDS = new ArrayList<>();
     static final String[] CATS = {"Render", "Utility", "HUD", "Cosmetics", "Theme", "Configs"};
 
-    static Opt color() { return new Opt("Цвет", "Фиолетовый", "Голубой", "Красный", "Зелёный", "Розовый", "Белый"); }
+    static Opt color() { return new Opt("Цвет", "Фиолетовый", "Голубой", "Красный", "Зелёный", "Розовый", "Белый", "Золотой"); }
     static Opt size() { return slider("Размер", 50, 200, 5, 100, "%"); }
 
     static Opt slider(String name, int min, int max, int step, int def, String unit) {
@@ -141,13 +147,14 @@ public class NeronVisuals implements ClientModInitializer {
             case "Зелёный" -> 0x45E67A;
             case "Розовый" -> 0xFF6AD5;
             case "Белый" -> 0xFFFFFF;
+            case "Золотой" -> 0xFFC93C;
             default -> 0x9B5CFF;
         };
     }
 
     static final Module BRIGHT = new Module("bright", "Fullbright", "Visuals");
     static final Module HIT = new Module("hit", "Hit Particles", "Visuals",
-            new Opt("Тип", "Бабблы", "Звёзды", "Кубики", "Шары"),
+            new Opt("Тип", "Бабблы", "Звёзды", "Кубики", "Шары", "Слэш"),
             slider("Количество", 4, 60, 2, 12, ""), color());
     static final Module SOUND = new Module("sound", "Hit Sound", "Visuals",
             new Opt("Тон", "1.0", "1.5", "2.0", "0.5"), slider("Громкость", 0, 100, 5, 50, "%"));
@@ -157,11 +164,11 @@ public class NeronVisuals implements ClientModInitializer {
             new Opt("Высота", "Ноги", "Пояс"));
     static final Module HAT = new Module("hat", "China Hat", "Visuals", color(), yes("Только от 3 лица"));
     static final Module AMBIENT = new Module("ambient", "Ambient Particles", "Visuals",
-            new Opt("Тип", "Шары", "Звёзды", "Кубики"), slider("Количество", 10, 300, 10, 80, ""), color());
+            new Opt("Тип", "Шары", "Звёзды", "Кубики", "Листья", "Дождь"), slider("Количество", 10, 300, 10, 80, ""), color());
 
     static final Module KILL = new Module("kill", "Kill Effect", "Visuals",
             new Opt("Анимация", "Рассыпание", "Души", "Молния", "Осколки", "Воронка",
-                    "Фейерверк", "Заморозка", "Бабочки", "Бездна", "Луч", "Шахед"),
+                    "Фейерверк", "Заморозка", "Бабочки", "Бездна", "Луч", "Шахед", "Бочколёт", "Сакура", "Спектр"),
             color(), new Opt("Скорость", "1.0x", "1.5x", "2.0x", "0.5x"),
             yes("Игроки"), yes("Мобы"), yes("Звук"));
     static final Module PEARL = new Module("pearl", "Pearl Trajectory", "Visuals", color());
@@ -197,7 +204,7 @@ public class NeronVisuals implements ClientModInitializer {
     static final Module BOXES = new Module("boxes", "Hitboxes", "Visuals", color(),
             new Opt("Стиль", "Полоски", "Уголки", "С заливкой"), new Opt("Кто", "Все", "Игроки", "Мобы"));
     static final Module RING = new Module("ring", "Target ESP", "Visuals", color(),
-            new Opt("Стиль", "Кристаллы", "Кольцо", "Спираль", "Корона", "Звёзды"));
+            new Opt("Стиль", "Кристаллы", "Кольцо", "Спираль", "Корона", "Звёзды", "Лезвия", "Молнии"));
     static final Module CRIT = new Module("crit", "Звук крита", "Visuals", new Opt("Тон", "1.0", "1.5", "2.0", "0.5"));
     static final Module GPS = new Module("gps", "GPS (точка на H)", "HUD", size(), color());
     static final Module LOG = new Module("log", "Лог предметов", "HUD", size(), color());
@@ -223,7 +230,7 @@ public class NeronVisuals implements ClientModInitializer {
 
     static final Module EFFECTHUD = new Module("effects", "Зелья", "HUD", size(), color());
     static final Module SOUNDS = new Module("sounds", "Звуки меню", "HUD",
-            new Opt("Звук", "Клик", "Колокольчик", "Опыт", "Пузырь"), slider("Громкость", 0, 100, 5, 50, "%"),
+            new Opt("Звук", "Клик", "Колокольчик", "Опыт", "Пузырь", "Клип 2", "Клип 1"), slider("Громкость", 0, 100, 5, 50, "%"),
             yes("При открытии"), yes("При закрытии"), yes("При включении"));
     static final Module FONT = new Module("font", "Красивый шрифт", "HUD");
 
@@ -319,6 +326,13 @@ public class NeronVisuals implements ClientModInitializer {
             case "optim" -> "Настройки игры для FPS";
             case "cinematic" -> "Метель, туман и сугробики";
             case "fake" -> "Фейковый игрок, стрелки";
+            case "skin" -> "PNG 64x64 из папки neronvisuals-skins";
+            case "body3d" -> "Робот, сыр или звезда вместо тела";
+            case "headwear" -> "Корона, рожки или цилиндр";
+            case "backsword" -> "Меч за спиной";
+            case "dragon" -> "Летает вокруг тебя";
+            case "feet" -> "Светящийся круг вокруг тебя";
+            case "autumn" -> "Оранжевое небо, листья, крылья";
             case "pvp" -> "Помогает в PvP и на FunTime";
             case "fog" -> "Настройка тумана и дистанции";
             case "snowfall" -> "Красивые снежинки в мире";
@@ -337,12 +351,12 @@ public class NeronVisuals implements ClientModInitializer {
     }
 
     static final Module DOG = new Module("dog", "Такса", "Косметика",
-            new Opt("Окрас", "Чёрный", "Рыжий", "Шоколадный", "Белый"), slider("Размер", 50, 250, 10, 100, "%"));
+            new Opt("Окрас", "Чёрный", "Рыжий", "Шоколадный", "Белый", "Гепард"), slider("Размер", 50, 250, 10, 100, "%"));
     static final Module WINGS = new Module("wings", "Крылья", "Косметика", color(),
             slider("Размер", 50, 200, 5, 100, "%"), yes("Только от 3 лица"));
     static final Module CAPE = new Module("cape", "Плащ", "Косметика", color(), yes("Только от 3 лица"));
     static final Module SKY = new Module("sky", "Цвет неба", "Visuals",
-            new Opt("Небо", "Фиолетовое", "Розовое", "Закат", "Синее", "Мятное", "Красное", "Чёрное"));
+            new Opt("Небо", "Фиолетовое", "Розовое", "Закат", "Синее", "Мятное", "Красное", "Чёрное", "Осень"));
 
     private static Vec3d dogPos;
     private static float dogYaw;
@@ -356,6 +370,7 @@ public class NeronVisuals implements ClientModInitializer {
             case "Закат" -> 0xF2955A;
             case "Синее" -> 0x2E4A9E;
             case "Мятное" -> 0x6FD6C0;
+            case "Осень" -> 0xF28C28;
             case "Красное" -> 0x8C2233;
             case "Чёрное" -> 0x07060D;
             default -> 0x7B5BC9;
@@ -375,6 +390,23 @@ public class NeronVisuals implements ClientModInitializer {
         boolean upright = !p.isSwimming() && !p.isGliding() && !p.isSleeping();
 
         c.at(me, yaw);
+        if (upright && !first) {
+            if (HEADWEAR.on) c.headwear(HEADWEAR.opt(0), p.getHeight() + (p.isSneaking() ? -0.02 : 0.06));
+            if (SWORD.on) c.backSword(shoulders, rgb(SWORD.opt(0)));
+        }
+        if (DRAGON.on && !first) {
+            double turn = now / 900.0;
+            matrices.push();
+            matrices.translate(me.x + Math.cos(turn) * 1.1, me.y + 1.7 + Math.sin(now / 400.0) * 0.15, me.z + Math.sin(turn) * 1.1);
+            c.at(Vec3d.ZERO, (float) Math.toDegrees(turn));
+            c.dragon(now);
+            matrices.pop();
+            c.at(me, yaw);
+        }
+        if (replacesBody(p)) {
+            bodyStep += Math.min(0.5, speed * 2.5);
+            c.body(BODY3D.opt(0), bodyStep, Math.min(1, speed * 6));
+        }
         if (WINGS.on && upright && !(WINGS.opts[2].yes() && first)) {
             c.wings(shoulders, Math.sin(now * num(WINGS, "Взмах") / 100 / (p.isOnGround() ? 500.0 : 120.0)), rgb(WINGS.opt(0)), percent(WINGS.opts[1]));
         }
@@ -408,6 +440,7 @@ public class NeronVisuals implements ClientModInitializer {
             case "Рыжий" -> 0xA8561F;
             case "Шоколадный" -> 0x54301D;
             case "Белый" -> 0xE8E2D8;
+            case "Гепард" -> 0xE0A83C;
             default -> 0x221C1A;
         };
         matrices.push();
@@ -415,6 +448,7 @@ public class NeronVisuals implements ClientModInitializer {
         matrices.scale(scale, scale, scale);
         c.at(Vec3d.ZERO, dogYaw);
         c.dog(dogStep, dogWalk, now, body);
+        if (DOG.opt(0).equals("Гепард")) c.spots();
         matrices.pop();
     }
 
@@ -529,7 +563,7 @@ public class NeronVisuals implements ClientModInitializer {
     private static final Map<Integer, List<Vec3d>> PEARLS = new HashMap<>();
 
     static final Module FOG = new Module("fog", "CustomFog", "Render",
-            slider("Дистанция", 10, 200, 5, 60, " бл."), new Opt("Цвет", "Серый", "Фиолетовый", "Голубой", "Розовый", "Чёрный"));
+            slider("Дистанция", 10, 200, 5, 60, " бл."), new Opt("Цвет", "Серый", "Фиолетовый", "Голубой", "Розовый", "Чёрный", "Оранжевый"));
     static final Module SNOWFALL = new Module("snowfall", "Snow", "Render",
             slider("Количество", 20, 400, 10, 100, ""), slider("Скорость", 20, 300, 10, 60, "%"));
     static final Module HITCIRCLE = new Module("hitcircle", "HitCircle", "Render", color(),
@@ -668,6 +702,131 @@ public class NeronVisuals implements ClientModInitializer {
         }
     }
 
+    static boolean flies() {
+        return KILL.opt(0).equals("Шахед") || KILL.opt(0).equals("Бочколёт");
+    }
+
+    // ---------- свои скины из папки ----------
+    private static Module skinModule;
+    private static final Map<String, Identifier> SKINS = new HashMap<>();
+
+    private static Path skinDir() {
+        return FabricLoader.getInstance().getConfigDir().resolve("neronvisuals-skins");
+    }
+
+    private static void findSkins() {
+        List<String> names = new ArrayList<>();
+        try {
+            Files.createDirectories(skinDir());
+            try (var files = Files.list(skinDir())) {
+                files.map(f -> f.getFileName().toString()).filter(n -> n.toLowerCase().endsWith(".png"))
+                        .sorted().forEach(names::add);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        if (names.isEmpty()) names.add("Нет файлов");
+        skinModule = new Module("skin", "Свой скин", "Cosmetics",
+                new Opt("Файл", names.toArray(new String[0])), new Opt("Руки", "Обычные", "Тонкие"));
+    }
+
+    public static SkinTextures skin(Object player, SkinTextures original) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (skinModule == null || !skinModule.on || player != mc.player) return null;
+        String file = skinModule.opt(0);
+        if (!SKINS.containsKey(file)) {
+            Identifier id = null;
+            try (InputStream in = Files.newInputStream(skinDir().resolve(file))) {
+                var image = NativeImage.read(in);
+                if (image.getWidth() == 64 && image.getHeight() == 64) {
+                    id = Identifier.of("neronvisuals", "skin/" + SKINS.size());
+                    mc.getTextureManager().registerTexture(id, new NativeImageBackedTexture(image));
+                } else {
+                    image.close();
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+            SKINS.put(file, id);
+        }
+        Identifier id = SKINS.get(file);
+        if (id == null) return null;
+        var model = skinModule.opt(1).equals("Тонкие") ? SkinTextures.Model.SLIM : SkinTextures.Model.WIDE;
+        return new SkinTextures(id, null, original.capeTexture(), original.elytraTexture(), model, original.secure());
+    }
+
+    static final Module BODY3D = new Module("body3d", "3D-тело", "Cosmetics", new Opt("Вид", "Робот", "Сыр", "Звезда"));
+    private static double bodyStep;
+
+    public static boolean replacesBody(net.minecraft.entity.Entity entity) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return BODY3D.on && entity == mc.player && !mc.player.isSpectator() && !mc.player.isInvisible()
+                && !mc.options.getPerspective().isFirstPerson();
+    }
+
+    static void clip(int n) {
+        MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(
+                SoundEvent.of(Identifier.of("neronvisuals", "clip" + n)), 1f, 1f));
+    }
+
+    // траектория стрелы из лука или арбалета
+    private static void arrows(MinecraftClient mc, VertexConsumerProvider out, MatrixStack matrices, float delta) {
+        var p = mc.player;
+        ItemStack stack = p.getMainHandStack();
+        double power;
+        int shots = 1;
+        if (p.isUsingItem() && p.getActiveItem().isOf(Items.BOW)) {
+            double f = p.getItemUseTime() / 20.0;
+            power = Math.min(1, (f * f + f * 2) / 3) * 3;
+        } else if (stack.isOf(Items.CROSSBOW) && CrossbowItem.isCharged(stack)) {
+            power = 3.15;
+            var loaded = stack.get(DataComponentTypes.CHARGED_PROJECTILES);
+            if (loaded != null && loaded.getProjectiles().size() > 1) shots = 3;
+        } else {
+            return;
+        }
+        if (power < 0.3) return;
+        for (int n = 0; n < shots; n++) {
+            double turn = Math.toRadians(shots == 1 ? 0 : (n - 1) * 10);
+            Vec3d speed = p.getRotationVec(delta).rotateY((float) turn).multiply(power);
+            Vec3d pos = p.getCameraPosVec(delta).add(0, -0.1, 0);
+            for (int i = 0; i < 80; i++) {
+                Vec3d next = pos.add(speed);
+                speed = speed.multiply(0.99).add(0, -0.05, 0);
+                if (i > 0) line(out, matrices, pos, next, 0xFF000000 | rgb(PEARL.opt(0)));
+                pos = next;
+                if (!mc.world.getBlockState(BlockPos.ofFloored(pos)).isAir()) break;
+            }
+        }
+    }
+
+    static final Module HEADWEAR = new Module("headwear", "3D-шапка", "Cosmetics", new Opt("Вид", "Корона", "Рожки", "Цилиндр"));
+    static final Module SWORD = new Module("backsword", "3D-меч на спине", "Cosmetics", color());
+    static final Module DRAGON = new Module("dragon", "3D-дракончик", "Cosmetics");
+
+    static final Module FEET = new Module("feet", "Кольцо под ногами", "Render", color());
+    static final Module AUTUMN = new Module("autumn", "Пресет: Осень", "Render");
+
+    private static void pick(Module m, int index, String value) {
+        int i = java.util.Arrays.asList(m.opts[index].values).indexOf(value);
+        if (i >= 0) m.opts[index].i = i;
+    }
+
+    // включает весь осенний набор одной кнопкой, выключение убирает его
+    private static void autumn(boolean on) {
+        for (Module m : List.of(SKY, TIME, FOG, AMBIENT, WINGS, FEET, HIT)) m.on = on;
+        if (!on) return;
+        pick(SKY, 0, "Осень");
+        pick(TIME, 0, "Закат");
+        pick(FOG, 1, "Оранжевый");
+        pick(FOG, 0, "90 бл.");
+        pick(AMBIENT, 0, "Листья");
+        pick(WINGS, 0, "Белый");
+        pick(FEET, 0, "Золотой");
+        pick(HIT, 0, "Звёзды");
+        pick(HIT, 2, "Золотой");
+    }
+
     static final Module CINEMATIC = new Module("cinematic", "Cinematic", "Visuals",
             yes("Туман метели"), slider("Густота тумана", 0, 100, 5, 40, "%"), yes("Метель"),
             slider("Снежинки метели", 20, 400, 10, 120, ""), slider("Скорость метели", 20, 300, 10, 90, "%"),
@@ -688,6 +847,7 @@ public class NeronVisuals implements ClientModInitializer {
             case "Голубой" -> 0x8FC7F0;
             case "Розовый" -> 0xE8A0CE;
             case "Чёрный" -> 0x0A0A10;
+            case "Оранжевый" -> 0xE8902E;
             default -> 0xA8AEB8;
         };
         float end = num(FOG, "Дистанция");
@@ -848,6 +1008,7 @@ public class NeronVisuals implements ClientModInitializer {
         new Hud(SATUR, 6, 320);
         add(CROSS, new Opt("Вид", "Кольцо", "Крест", "Точка"));
         add(PVP, bind("Дезориентация", 0), bind("Явная пыль", 0));
+        add(SOUND, new Opt("Звук", "Опыт", "Клип 1", "Клип 3"));
         add(HIT, slider("Разлёт", 30, 250, 10, 100, "%"), slider("Размер частиц", 40, 250, 10, 100, "%"));
         add(JUMP, slider("Длительность", 300, 2000, 100, 900, " мс"), slider("Толщина", 30, 300, 10, 100, "%"));
         add(TRAILS, slider("Длина", 200, 2000, 100, 600, " мс"), slider("Ширина", 10, 150, 5, 50, "%"),
@@ -862,10 +1023,12 @@ public class NeronVisuals implements ClientModInitializer {
         add(PEARLFX, new Opt("Стиль", "Комета", "Спираль", "Звёзды"), slider("Размер", 40, 250, 10, 100, "%"),
                 slider("Длина", 10, 80, 5, 30, ""));
         add(KILL, slider("Длительность", 800, 4000, 200, 1800, " мс"));
+        add(KILL, new Opt("Звук убийства", "Стандартный", "Клип"));
         add(WINGS, slider("Взмах", 20, 300, 10, 100, "%"));
         add(DOG, slider("Дистанция", 50, 300, 10, 100, "%"));
         add(MARK, yes("По центру"), slider("Прозрачность", 30, 100, 5, 92, "%"), slider("Скругление", 0, 12, 1, 12, ""),
                 yes("Время"));
+        add(MARK, yes("Координаты и BPS"));
         OPTIM.cat = "Utilities";
         for (Module m : List.of(VIS, THEME, FONT, SOUNDS, SOUND, CRIT)) m.cat = "Настройки";
         for (Module m : ALL) {
@@ -902,6 +1065,7 @@ public class NeronVisuals implements ClientModInitializer {
         FONT.on = true;
         MAINMENU.on = true;
         SOUNDS.on = true;
+        findSkins();
         load();
         try {
             if (Files.exists(friendsFile())) FRIEND_NAMES.addAll(Files.readAllLines(friendsFile()));
@@ -996,7 +1160,9 @@ public class NeronVisuals implements ClientModInitializer {
             }
             if (SOUND.on) {
                 float volume = Integer.parseInt(SOUND.opt(1).replace("%", "")) / 100f;
-                player.playSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, volume, Float.parseFloat(SOUND.opt(0)));
+                String pick = SOUND.opts[SOUND.opts.length - 1].get();
+                if (pick.equals("Опыт")) player.playSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, volume, Float.parseFloat(SOUND.opt(0)));
+                else clip(pick.equals("Клип 1") ? 1 : 3);
             }
             return entity == Extras.fake ? ActionResult.FAIL : ActionResult.PASS;
         });
@@ -1219,19 +1385,20 @@ public class NeronVisuals implements ClientModInitializer {
                 boolean wanted = e instanceof PlayerEntity ? KILL.opts[3].yes() : KILL.opts[4].yes();
                 if (!KILL.on || !wanted) continue;
                 EFFECTS.add(new Fx(e));
-                if (KILL.opts[5].yes() && !KILL.opt(0).equals("Шахед")) {
+                if (KILL.opts[5].yes() && !flies()) {
                     var sound = switch (KILL.opt(0)) {
                         case "Молния" -> SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER;
                         case "Фейерверк" -> SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST;
                         case "Осколки", "Заморозка" -> SoundEvents.BLOCK_GLASS_BREAK;
                         default -> SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP;
                     };
-                    mc.player.playSound(sound, 1f, 1f);
+                    if (KILL.opts[KILL.opts.length - 1].get().equals("Клип")) clip(4);
+                    else mc.player.playSound(sound, 1f, 1f);
                 }
             }
         }
         float speed = Float.parseFloat(KILL.opt(2).replace("x", "")) * percent(VIS.opts[2]);
-        EFFECTS.removeIf(fx -> !KILL.on || (System.currentTimeMillis() - fx.start) * speed > (KILL.opt(0).equals("Шахед") ? 3500 : num(KILL, "Длительность")));
+        EFFECTS.removeIf(fx -> !KILL.on || (System.currentTimeMillis() - fx.start) * speed > (flies() ? 3500 : num(KILL, "Длительность")));
     }
 
     private static void extras(MinecraftClient mc) {
@@ -1311,6 +1478,10 @@ public class NeronVisuals implements ClientModInitializer {
         };
         float volume = Integer.parseInt(SOUNDS.opt(1).replace("%", "")) / 100f;
         float pitch = which == 3 ? 0.8f : 1.2f;
+        if (SOUNDS.opt(0).startsWith("Клип")) {
+            clip(SOUNDS.opt(0).equals("Клип 2") ? 2 : 1);
+            return;
+        }
         MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(sound, pitch, volume));
     }
 
@@ -1362,6 +1533,12 @@ public class NeronVisuals implements ClientModInitializer {
                 line(out, matrices, a, b, 0xFF000000 | c);
             }
         }
+        if (FEET.on) {
+            Glow floor = new Glow(out, matrices, context.camera(), percent(VIS.opts[0]));
+            double pulse = 0.55 + Math.sin(now / 350.0) * 0.04;
+            floor.ring(me.add(0, 0.04, 0), pulse, 0.09, rgb(FEET.opt(0)), 230);
+            floor.ring(me.add(0, 0.04, 0), pulse + 0.22, 0.03, rgb(FEET.opt(0)), 140);
+        }
         if (HALO.on && !(HALO.opts[1].yes() && first)) {
             double y = me.y + p.getHeight() + num(HALO, "Высота") / 100 + Math.sin(now / 300.0) * 0.04;
             double k = num(HALO, "Размер") / 100;
@@ -1370,6 +1547,7 @@ public class NeronVisuals implements ClientModInitializer {
             band(out, matrices, me.x, y, me.z, 0.34 * k, 0.48 * k, c, 140, 0);
         }
         renderGlow(context, out, matrices, delta, now);
+        if (PEARL.on) arrows(mc, out, matrices, delta);
         moreRender(context, out, matrices, delta, now);
         if (CINEMATIC.on) cinematic(context, out, matrices, delta, now);
         cosmetics(out, matrices, delta, now);
@@ -1453,6 +1631,10 @@ public class NeronVisuals implements ClientModInitializer {
                 switch (HIT.opt(0)) {
                     case "Звёзды" -> glow.star(pos, 0.16 * dot, t * 5, c, alpha);
                     case "Кубики" -> glow.cube(pos, 0.06 * dot, t * 7 + i, c, alpha);
+                    case "Слэш" -> {
+                        if (i < 3) glow.slash(at, (0.55 + i * 0.18 + t * 0.4) * dot, h[4] % 6.28 + i * 2.2 + t * 4, i - 1, alpha, c);
+                        else glow.star(pos, 0.14 * dot, t * 4 + i, i % 2 == 0 ? 0xFFD84A : 0x7CF06A, alpha);
+                    }
                     case "Шары" -> glow.orb(pos, 0.16 * dot, c, alpha);
                     default -> {
                         glow.bubble(pos, 0.1 * dot, c, alpha);
@@ -1473,13 +1655,16 @@ public class NeronVisuals implements ClientModInitializer {
         }
 
         for (Fx fx : EFFECTS) {
-            if (KILL.opt(0).equals("Шахед")) {
+            if (flies()) {
                 shahed(mc, glow, out, matrices, fx, (now - fx.start) * speed / 3500.0);
                 continue;
             }
             double speedKill = Float.parseFloat(KILL.opt(2).replace("x", "")) * speed;
             double t = Math.min(1, (now - fx.start) * speedKill / num(KILL, "Длительность"));
-            glow.kill(KILL.opt(0), new Vec3d(fx.x, fx.y, fx.z), fx.height, t, rgb(KILL.opt(1)), fx.start);
+            Vec3d where = new Vec3d(fx.x, fx.y, fx.z);
+            if (KILL.opt(0).equals("Сакура")) glow.sakura(where, t, fx.start);
+            else if (KILL.opt(0).equals("Спектр")) glow.spectre(where, fx.height, t, rgb(KILL.opt(1)));
+            else glow.kill(KILL.opt(0), where, fx.height, t, rgb(KILL.opt(1)), fx.start);
         }
 
         if (AMBIENT.on) {
@@ -1495,6 +1680,17 @@ public class NeronVisuals implements ClientModInitializer {
                 switch (AMBIENT.opt(0)) {
                     case "Звёзды" -> glow.star(pos, 0.12 * size * num(AMBIENT, "Размер") / 100, now / 900.0 + i, c, alpha);
                     case "Кубики" -> glow.cube(pos, 0.05 * size * num(AMBIENT, "Размер") / 100, now / 700.0 + i, c, alpha);
+                    case "Дождь" -> {
+                        double fast = (i * 0.37 + now * speed / 1100.0) % 1;
+                        Vec3d drop = new Vec3d(x, center.y + num(AMBIENT, "Высота") - 1 - fast * (num(AMBIENT, "Высота") + 1), z);
+                        glow.beam(drop, drop.add(0, 0.55 * num(AMBIENT, "Размер") / 100, 0), 0.012, c, 130);
+                    }
+                    case "Листья" -> {
+                        // листья и звёзды падают вниз
+                        Vec3d leaf = new Vec3d(x + Math.sin(rise * 9 + i) * 0.4, center.y + num(AMBIENT, "Высота") - 2 - rise * num(AMBIENT, "Высота"), z);
+                        if (i % 5 == 0) glow.star(leaf, 0.16 * size, now / 600.0 + i, 0xFFD84A, alpha);
+                        else glow.cube(leaf, 0.045 * size, now / 400.0 + i, i % 2 == 0 ? 0xFF8A1E : 0xE8501E, alpha);
+                    }
                     default -> glow.orb(pos, 0.14 * size * num(AMBIENT, "Размер") / 100, c, alpha);
                 }
             }
@@ -1557,6 +1753,37 @@ public class NeronVisuals implements ClientModInitializer {
                         glow.star(at.add(Math.cos(a) * radius, y, Math.sin(a) * radius), 0.22 * esp, turn * 2 + i, c, 230);
                     }
                 }
+                case "Лезвия" -> {
+                    Vec3d mid = at.add(0, height / 2, 0);
+                    for (int k = 0; k < 2; k++) {
+                        Vec3d prev = null;
+                        for (int i = 0; i <= 24; i++) {
+                            double p = i / 24.0, a = turn * 1.4 + k * Math.PI + p * 2.6;
+                            Vec3d point = mid.add(Math.cos(a) * radius, Math.sin(a + turn * 0.3) * 0.45 * (k == 0 ? 1 : -1), Math.sin(a) * radius);
+                            if (prev != null) {
+                                double w = Math.sin(p * Math.PI) * 0.22 * esp;
+                                glow.quad(prev, point, point.add(0, w, 0), prev.add(0, w, 0), c, 240 * p, 90 * p);
+                                glow.quad(prev, point, point.add(0, -w * 0.3, 0), prev.add(0, -w * 0.3, 0), 0xFFFFFF, 220 * p, 0);
+                            }
+                            prev = point;
+                        }
+                    }
+                }
+                case "Молнии" -> {
+                    // электрические дуги вокруг цели с яркими точками на концах
+                    var random = new java.util.Random(now / 90);
+                    for (int k = 0; k < 3; k++) {
+                        Vec3d prev = null;
+                        for (int i = 0; i <= 10; i++) {
+                            double a = turn * 1.2 + k * 2.09 + i * 0.22;
+                            double y = height * (0.3 + 0.2 * k) + Math.sin(turn + k) * 0.25 + (random.nextDouble() - 0.5) * 0.16;
+                            Vec3d point = at.add(Math.cos(a) * radius, y, Math.sin(a) * radius);
+                            if (prev != null) glow.beam(prev, point, 0.04 * esp, c, 240);
+                            if (i == 0 || i == 10) glow.orb(point, 0.14 * esp, c, 255);
+                            prev = point;
+                        }
+                    }
+                }
                 case "Кристаллы" -> {
                     for (int i = 0; i < count; i++) {
                         double a = turn * 0.7 + i * Math.PI * 2 / count;
@@ -1593,7 +1820,8 @@ public class NeronVisuals implements ClientModInitializer {
             matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) Math.atan2(dir.x, dir.z)));
             matrices.multiply(RotationAxis.POSITIVE_X.rotation((float) Math.atan2(-dir.y, Math.hypot(dir.x, dir.z))));
             model.at(Vec3d.ZERO, 0);
-            model.drone();
+            if (KILL.opt(0).equals("Бочколёт")) model.barrel(System.currentTimeMillis());
+            else model.drone();
             matrices.pop();
             glow.orb(pos.subtract(dir.normalize().multiply(0.9)), 0.3, 0xFFA030, 180);
             return;
@@ -1737,6 +1965,11 @@ public class NeronVisuals implements ClientModInitializer {
             }
             if (m.opts[6].yes()) parts.add(tps + " TPS");
             if (m.opts[7].yes()) parts.add(mc.getCurrentFps() + " FPS");
+            if (flag(m, "Координаты и BPS")) {
+                double bps = Math.hypot(mc.player.getX() - mc.player.prevX, mc.player.getZ() - mc.player.prevZ) * 20;
+                parts.add(mc.player.getBlockX() + " " + mc.player.getBlockY() + " " + mc.player.getBlockZ());
+                parts.add(String.format("%.1f BPS", bps));
+            }
             if (num(m, "Прозрачность") >= 0 && flag(m, "Время")) {
                 var time = java.time.LocalTime.now();
                 parts.add(String.format("%02d:%02d", time.getHour(), time.getMinute()));
@@ -1873,9 +2106,12 @@ public class NeronVisuals implements ClientModInitializer {
             String name = font.trimToWidth(t.getName().getString(), circle ? 70 : 118);
             String hp = String.format("%.1f HP", t.getHealth());
             float part = Math.max(0, Math.min(1, t.getHealth() / t.getMaxHealth()));
-            int left = circle ? (w - tw(name)) / 2 : 6;
+            // у игроков слева голова скина
+            boolean head = !circle && t instanceof AbstractClientPlayerEntity;
+            if (head) PlayerSkinDrawer.draw(ctx, ((AbstractClientPlayerEntity) t).getSkinTextures(), 7, 6, 22);
+            int left = circle ? (w - tw(name)) / 2 : head ? 35 : 9;
             txt(ctx, name, left, circle ? 24 : 6, 0xFFFFFFFF);
-            txt(ctx, hp, circle ? (w - tw(hp)) / 2 : 6, circle ? 38 : 18, accent);
+            txt(ctx, hp, circle ? (w - tw(hp)) / 2 : left, circle ? 38 : 18, accent);
             int barX = circle ? 15 : 6, barY = circle ? 54 : 31, barW = w - barX * 2;
             round(ctx, barX, barY, barW, 5, 2, 0xFF2C2940);
             round(ctx, barX, barY, (int) (barW * part), 5, 2, accent);
@@ -1912,6 +2148,7 @@ public class NeronVisuals implements ClientModInitializer {
     static void toggle(Module m) {
         m.on = !m.on;
         menuSound(4);
+        if (m == AUTUMN) autumn(m.on);
         MinecraftClient mc = MinecraftClient.getInstance();
         if (!m.on && m == BRIGHT && mc.player != null) mc.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
         save();
