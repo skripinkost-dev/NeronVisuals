@@ -17,9 +17,9 @@ public class BlizzardFogMixin {
     private static void neron$blizzard(Camera camera, BackgroundRenderer.FogType type, Vector4f color,
                                        float viewDistance, boolean thick, float tickDelta,
                                        CallbackInfoReturnable<Fog> cir) {
-        float amount = NeronVisuals.blizzardFog();
-        if (amount <= 0 || type != BackgroundRenderer.FogType.FOG_TERRAIN) return;
-        float end = Math.max(12, viewDistance * (1 - amount * 0.9f));
-        cir.setReturnValue(new Fog(end * 0.1f, end, FogShape.CYLINDER, 0.75f, 0.79f, 0.85f, 1f));
+        if (type != BackgroundRenderer.FogType.FOG_TERRAIN) return;
+        float[] f = NeronVisuals.fog(viewDistance);
+        if (f == null) return;
+        cir.setReturnValue(new Fog(f[0], f[1], FogShape.CYLINDER, f[2], f[3], f[4], 1f));
     }
 }

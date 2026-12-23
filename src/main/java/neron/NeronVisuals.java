@@ -43,6 +43,10 @@ import net.minecraft.client.option.Perspective;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
+import net.fabricmc.fabric.api.client.screen.v1.Screens;
+import net.minecraft.client.gui.screen.GameMenuScreen;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.client.gui.PlayerSkinDrawer;
 import net.minecraft.entity.ItemEntity;
@@ -315,7 +319,19 @@ public class NeronVisuals implements ClientModInitializer {
             case "optim" -> "Настройки игры для FPS";
             case "cinematic" -> "Метель, туман и сугробики";
             case "fake" -> "Фейковый игрок, стрелки";
-            case "pvp" -> "Помогает в PvP";
+            case "pvp" -> "Помогает в PvP и на FunTime";
+            case "fog" -> "Настройка тумана и дистанции";
+            case "snowfall" -> "Красивые снежинки в мире";
+            case "hitcircle" -> "Круг при ударе";
+            case "hitwave" -> "Волна под целью";
+            case "damage" -> "Частицы при уроне";
+            case "smooth" -> "Плавная камера";
+            case "health" -> "Полоска здоровья над головой";
+            case "satur" -> "Голод и насыщение";
+            case "cmdfix" -> ".рщьу превращает в /home";
+            case "friends" -> "Система друзей";
+            case "name" -> "Прячет ник в сообщениях чата";
+            case "safe" -> "Блокирует выход во время боя";
             default -> "ПКМ: настройки";
         };
     }
@@ -512,12 +528,171 @@ public class NeronVisuals implements ClientModInitializer {
     private static float islandWidth = 120;
     private static final Map<Integer, List<Vec3d>> PEARLS = new HashMap<>();
 
+    static final Module FOG = new Module("fog", "CustomFog", "Render",
+            slider("Дистанция", 10, 200, 5, 60, " бл."), new Opt("Цвет", "Серый", "Фиолетовый", "Голубой", "Розовый", "Чёрный"));
+    static final Module SNOWFALL = new Module("snowfall", "Snow", "Render",
+            slider("Количество", 20, 400, 10, 100, ""), slider("Скорость", 20, 300, 10, 60, "%"));
+    static final Module HITCIRCLE = new Module("hitcircle", "HitCircle", "Render", color(),
+            slider("Размер", 30, 250, 10, 100, "%"));
+    static final Module HITWAVE = new Module("hitwave", "HitWave", "Render", color(),
+            slider("Размер", 30, 250, 10, 100, "%"));
+    static final Module DAMAGE = new Module("damage", "DamageParticles", "Render",
+            slider("Количество", 1, 20, 1, 6, ""));
+    static final Module SMOOTH = new Module("smooth", "SmoothCamera", "Render");
+    static final Module HEALTH = new Module("health", "HealthIndicator", "Utility",
+            slider("Дальность", 4, 48, 2, 20, " бл."), new Opt("Кто", "Все", "Игроки"));
+    static final Module SATUR = new Module("satur", "FoodSaturation", "HUD", size(), color());
+    static final Module CMDFIX = new Module("cmdfix", "CommandFix", "Utility");
+    static final Module FRIENDS = new Module("friends", "FriendHelper", "Utility", bind("Добавить / убрать", 0),
+            yes("Не бить друзей"));
+    static final Module NAME = new Module("name", "NameProtect", "Utility");
+    static final Module SAFE = new Module("safe", "PVPSafe", "Utility", slider("Секунд после боя", 5, 60, 5, 15, ""));
+
+    private static final java.util.Set<String> FRIEND_NAMES = new java.util.HashSet<>();
+    private static final List<double[]> CIRCLES = new ArrayList<>();
+    private static final Map<Integer, Float> HP = new HashMap<>();
+    private static long combatTime;
+    private static boolean friendDown, smoothed;
+
+    static Path friendsFile() {
+        return FabricLoader.getInstance().getConfigDir().resolve("neronvisuals-friends.txt");
+    }
+
+    private static boolean isFriend(net.minecraft.entity.Entity e) {
+        return FRIENDS.on && e instanceof PlayerEntity && FRIEND_NAMES.contains(e.getName().getString());
+    }
+
+    // раскладка: то, что набрано русскими буквами, переводится в латиницу
+    static String fixLayout(String text) {
+        String ru = "йцукенгшщзхъфывапролджэячсмитьбю";
+        String en = "qwertyuiop[]asdfghjkl;'zxcvbnm,.";
+        int space = text.indexOf(' ');
+        String command = space < 0 ? text : text.substring(0, space);
+        StringBuilder out = new StringBuilder();
+        for (char c : command.toCharArray()) {
+            int i = ru.indexOf(Character.toLowerCase(c));
+            out.append(i < 0 ? c : en.charAt(i));
+        }
+        return out + (space < 0 ? "" : text.substring(space));
+    }
+
+    private static void moreFeatures(MinecraftClient mc) {
+        var p = mc.player;
+        long now = System.currentTimeMillis();
+        if (SMOOTH.on) {
+            mc.options.smoothCameraEnabled = true;
+            smoothed = true;
+        } else if (smoothed) {
+            mc.options.smoothCameraEnabled = false;
+            smoothed = false;
+        }
+        if (p.hurtTime > 0) combatTime = now;
+
+        int code = FRIENDS.opts[0].i;
+        boolean pressed = code != 0 && (code < 0
+                ? GLFW.glfwGetMouseButton(mc.getWindow().getHandle(), -code - 1) == GLFW.GLFW_PRESS
+                : InputUtil.isKeyPressed(mc.getWindow().getHandle(), code));
+        if (pressed && !friendDown && FRIENDS.on && mc.currentScreen == null
+                && mc.targetedEntity instanceof PlayerEntity other) {
+            String name = other.getName().getString();
+            boolean added = FRIEND_NAMES.add(name);
+            if (!added) FRIEND_NAMES.remove(name);
+            p.sendMessage(Text.literal((added ? "Друг добавлен: " : "Друг убран: ") + name), true);
+            try {
+                Files.write(friendsFile(), FRIEND_NAMES);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        }
+        friendDown = pressed;
+
+        if (DAMAGE.on) {
+            java.util.Set<Integer> seen = new java.util.HashSet<>();
+            for (var e : mc.world.getEntities()) {
+                if (!(e instanceof LivingEntity living) || e == p || e.squaredDistanceTo(p) > 1024) continue;
+                seen.add(e.getId());
+                Float before = HP.put(e.getId(), living.getHealth());
+                if (before == null || living.getHealth() >= before) continue;
+                for (int i = 0; i < num(DAMAGE, "Количество"); i++) {
+                    spawn(mc, ParticleTypes.DAMAGE_INDICATOR, e.getX(), e.getY() + e.getHeight() * 0.7, e.getZ(),
+                            mc.world.random.nextGaussian() * 0.2, 0.2, mc.world.random.nextGaussian() * 0.2);
+                }
+            }
+            HP.keySet().retainAll(seen);
+        } else {
+            HP.clear();
+        }
+
+    }
+
+    private static void moreRender(WorldRenderContext context, VertexConsumerProvider out, MatrixStack matrices,
+                                   float delta, long now) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        Glow glow = new Glow(out, matrices, context.camera(), percent(VIS.opts[0]));
+        CIRCLES.removeIf(c -> now - c[3] > 600);
+        for (double[] c : CIRCLES) {
+            double t = (now - c[3]) / 600.0;
+            if (HITCIRCLE.on) {
+                glow.bubble(new Vec3d(c[0], c[1], c[2]), (0.2 + t) * num(HITCIRCLE, "Размер") / 100,
+                        rgb(HITCIRCLE.opt(0)), 255 * (1 - t));
+            }
+            if (HITWAVE.on) {
+                glow.ring(new Vec3d(c[0], c[4] + 0.05, c[2]), t * 2.2 * num(HITWAVE, "Размер") / 100, 0.2,
+                        rgb(HITWAVE.opt(0)), 255 * (1 - t));
+            }
+        }
+        if (SNOWFALL.on) {
+            Vec3d me = mc.player.getLerpedPos(delta);
+            double speed = num(SNOWFALL, "Скорость") / 100;
+            for (int i = 0; i < num(SNOWFALL, "Количество"); i++) {
+                double x = wrap(i * 7.77 + Math.sin(now / 1200.0 + i) * 0.6, me.x);
+                double z = wrap(i * 3.31 + Math.cos(now / 1500.0 + i) * 0.6, me.z);
+                double fall = (i * 0.618 + now * speed / 8000.0) % 1;
+                glow.star(new Vec3d(x, me.y + 9 - fall * 11, z), 0.07, i, 0xE8F4FF, 220);
+            }
+        }
+        if (HEALTH.on) {
+            double max = num(HEALTH, "Дальность");
+            for (var e : mc.world.getEntities()) {
+                if (!(e instanceof LivingEntity living) || e == mc.player || e.isInvisible()
+                        || e.squaredDistanceTo(mc.player) > max * max) continue;
+                if (HEALTH.opt(1).equals("Игроки") && !(e instanceof PlayerEntity)) continue;
+                double part = Math.max(0, Math.min(1, living.getHealth() / living.getMaxHealth()));
+                Vec3d left = e.getLerpedPos(delta).add(0, e.getHeight() + 0.25, 0).subtract(glow.right.multiply(0.4));
+                Vec3d up = glow.up.multiply(0.07);
+                Vec3d full = left.add(glow.right.multiply(0.8)), now2 = left.add(glow.right.multiply(0.8 * part));
+                int color = part > 0.5 ? 0xFF4ADE80 : part > 0.25 ? 0xFFFACC15 : 0xFFEF4444;
+                quad(out, matrices, color, color, left, now2, now2.add(up), left.add(up));
+                quad(out, matrices, 0x90101014, 0x90101014, now2, full, full.add(up), now2.add(up));
+            }
+        }
+    }
+
     static final Module CINEMATIC = new Module("cinematic", "Cinematic", "Visuals",
             yes("Туман метели"), slider("Густота тумана", 0, 100, 5, 40, "%"), yes("Метель"),
             slider("Снежинки метели", 20, 400, 10, 120, ""), slider("Скорость метели", 20, 300, 10, 90, "%"),
             yes("Сугробики на блоках"), slider("Радиус сугробиков", 4, 32, 2, 16, ""),
             slider("Плотность сугробиков", 10, 100, 5, 60, "%"));
     static final Module FAKE = new Module("fake", "FakePlayer", "Utilities");
+
+    /** {начало, конец, r, g, b} или null, если туман обычный */
+    public static float[] fog(float viewDistance) {
+        float blizzard = blizzardFog();
+        if (blizzard > 0) {
+            float end = Math.max(12, viewDistance * (1 - blizzard * 0.9f));
+            return new float[]{end * 0.1f, end, 0.75f, 0.79f, 0.85f};
+        }
+        if (!FOG.on) return null;
+        int c = switch (FOG.opts[1].get()) {
+            case "Фиолетовый" -> 0x8B6FC9;
+            case "Голубой" -> 0x8FC7F0;
+            case "Розовый" -> 0xE8A0CE;
+            case "Чёрный" -> 0x0A0A10;
+            default -> 0xA8AEB8;
+        };
+        float end = num(FOG, "Дистанция");
+        return new float[]{end * 0.15f, end, ((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f};
+    }
 
     public static float blizzardFog() {
         return CINEMATIC.on && flag(CINEMATIC, "Туман метели") ? num(CINEMATIC, "Густота тумана") / 100 : 0;
@@ -614,7 +789,7 @@ public class NeronVisuals implements ClientModInitializer {
     // PvPHelper: берёт предмет из хотбара, использует и возвращает прежний слот
     static final Module PVP = new Module("pvp", "PvPHelper", "Utility",
             bind("Пёрл", -3), bind("Трапка", 0), bind("Пласт", 0));
-    private static final boolean[] PVP_DOWN = new boolean[3];
+    private static final boolean[] PVP_DOWN = new boolean[5];
     private static int returnSlot = -1, returnTicks;
 
     private static void pvpHelper(MinecraftClient mc) {
@@ -624,7 +799,7 @@ public class NeronVisuals implements ClientModInitializer {
             returnSlot = -1;
         }
         long window = mc.getWindow().getHandle();
-        for (int n = 0; n < 3; n++) {
+        for (int n = 0; n < 5; n++) {
             int code = PVP.opts[n].i;
             boolean pressed = code != 0 && (code < 0
                     ? GLFW.glfwGetMouseButton(window, -code - 1) == GLFW.GLFW_PRESS
@@ -648,6 +823,8 @@ public class NeronVisuals implements ClientModInitializer {
         if (stack.isEmpty()) return false;
         if (which == 0) return stack.isOf(Items.ENDER_PEARL);
         String name = stack.getName().getString().toLowerCase();
+        if (which == 3) return name.contains("дезориент") || stack.isOf(Items.ENDER_EYE);
+        if (which == 4) return name.contains("явная пыль") || stack.isOf(Items.SUGAR);
         return which == 1 ? name.contains("трапка") || stack.isOf(Items.NETHERITE_SCRAP)
                 : name.contains("пласт") || stack.isOf(Items.DRIED_KELP);
     }
@@ -668,7 +845,9 @@ public class NeronVisuals implements ClientModInitializer {
             if (m.cat.equals("Player") || m.cat.equals("Helpers")) m.cat = "Utilities";
         }
         new Hud(KEYS, 6, 260);
+        new Hud(SATUR, 6, 320);
         add(CROSS, new Opt("Вид", "Кольцо", "Крест", "Точка"));
+        add(PVP, bind("Дезориентация", 0), bind("Явная пыль", 0));
         add(HIT, slider("Разлёт", 30, 250, 10, 100, "%"), slider("Размер частиц", 40, 250, 10, 100, "%"));
         add(JUMP, slider("Длительность", 300, 2000, 100, 900, " мс"), slider("Толщина", 30, 300, 10, 100, "%"));
         add(TRAILS, slider("Длина", 200, 2000, 100, 600, " мс"), slider("Ширина", 10, 150, 5, 50, "%"),
@@ -725,6 +904,39 @@ public class NeronVisuals implements ClientModInitializer {
         SOUNDS.on = true;
         load();
         try {
+            if (Files.exists(friendsFile())) FRIEND_NAMES.addAll(Files.readAllLines(friendsFile()));
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        ClientSendMessageEvents.ALLOW_CHAT.register(message -> {
+            // «.рщьу» вместо «/home»
+            var mc = MinecraftClient.getInstance();
+            if (!CMDFIX.on || !message.startsWith(".") || message.length() < 2 || mc.getNetworkHandler() == null
+                    || "йцукенгшщзхфывапролджэячсмитьбю".indexOf(Character.toLowerCase(message.charAt(1))) < 0) return true;
+            mc.getNetworkHandler().sendChatCommand(fixLayout(message.substring(1)));
+            return false;
+        });
+        ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> {
+            var mc = MinecraftClient.getInstance();
+            String me = mc.getSession().getUsername();
+            if (!NAME.on || !message.getString().contains(me)) return message;
+            return Text.literal(message.getString().replace(me, "Protected"));
+        });
+        ScreenEvents.AFTER_INIT.register((client, screen, width, height) -> {
+            if (!(screen instanceof GameMenuScreen)) return;
+            ScreenEvents.afterRender(screen).register((s, ctx, mx, my, d) -> {
+                long left = (long) (num(SAFE, "Секунд после боя") * 1000) - (System.currentTimeMillis() - combatTime);
+                for (var button : Screens.getButtons(s)) {
+                    String label = button.getMessage().getString();
+                    if (label.equals(Text.translatable("menu.disconnect").getString())
+                            || label.equals(Text.translatable("menu.returnToMenu").getString())) {
+                        button.active = !SAFE.on || left <= 0;
+                    }
+                }
+                if (SAFE.on && left > 0) txt(ctx, "PVPSafe: выход через " + (left / 1000 + 1) + " с", 8, 8, 0xFFFF8080);
+            });
+        });
+        try {
             if (Files.exists(activeFile())) activeConfig = Files.readString(activeFile()).trim();
         } catch (Exception e) {
             e.printStackTrace();
@@ -763,6 +975,12 @@ public class NeronVisuals implements ClientModInitializer {
 
         AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
             if (!world.isClient) return ActionResult.PASS;
+            if (isFriend(entity) && flag(FRIENDS, "Не бить друзей")) return ActionResult.FAIL;
+            combatTime = System.currentTimeMillis();
+            if (HITCIRCLE.on || HITWAVE.on) {
+                CIRCLES.add(new double[]{entity.getX(), entity.getY() + entity.getHeight() * 0.6, entity.getZ(),
+                        System.currentTimeMillis(), entity.getY()});
+            }
             MinecraftClient mc = MinecraftClient.getInstance();
             // кристалл пропадает у тебя сразу, не дожидаясь ответа сервера
             if (CRYSTAL.on && entity instanceof EndCrystalEntity && !player.isSpectator()
@@ -935,6 +1153,7 @@ public class NeronVisuals implements ClientModInitializer {
         }
         kills(mc);
         binds(mc);
+        moreFeatures(mc);
         pvpHelper(mc);
         Extras.tickFake(mc, FAKE.on);
         Extras.tickDrifts(mc, CINEMATIC.on && flag(CINEMATIC, "Сугробики на блоках"),
@@ -1077,8 +1296,9 @@ public class NeronVisuals implements ClientModInitializer {
     }
 
     static void panel(DrawContext ctx, int w, int h, int r, int accent) {
-        round(ctx, 0, 0, w, h, r, (accent & 0xFFFFFF) | 0x60000000);
-        round(ctx, 1, 1, w - 2, h - 2, Math.max(0, r - 1), 0xE00F0E17);
+        round(ctx, 0, 0, w, h, r, 0x45FFFFFF);
+        round(ctx, 1, 1, w - 2, h - 2, Math.max(0, r - 1), 0xE8131219);
+        round(ctx, 4, h / 2 - 1, 2, 2, 1, accent);
     }
 
     static void menuSound(int which) {
@@ -1150,6 +1370,7 @@ public class NeronVisuals implements ClientModInitializer {
             band(out, matrices, me.x, y, me.z, 0.34 * k, 0.48 * k, c, 140, 0);
         }
         renderGlow(context, out, matrices, delta, now);
+        moreRender(context, out, matrices, delta, now);
         if (CINEMATIC.on) cinematic(context, out, matrices, delta, now);
         cosmetics(out, matrices, delta, now);
         if (BLOCK.on && mc.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
@@ -1165,6 +1386,8 @@ public class NeronVisuals implements ClientModInitializer {
                 boolean player = e instanceof PlayerEntity;
                 if ((BOXES.opt(2).equals("Игроки") && !player) || (BOXES.opt(2).equals("Мобы") && player)) continue;
                 Box box = e.getBoundingBox().offset(e.getLerpedPos(delta).subtract(e.getPos()));
+                if (isFriend(e)) c = 0x45E67A;
+                else c = rgb(BOXES.opt(0));
                 if (BOXES.opt(1).equals("С заливкой")) fillBox(out, matrices, box, ((int) (num(BOXES, "Заливка") * 2.55f) << 24) | c);
                 edges(out, matrices, box, 0xFF000000 | c, BOXES.opt(1).equals("Уголки") ? 0.22 : 1);
             }
@@ -1634,6 +1857,13 @@ public class NeronVisuals implements ClientModInitializer {
             h = 8 + lines.size() * 12;
             panel(ctx, w, h, 8, accent);
             for (int i = 0; i < lines.size(); i++) txt(ctx, lines.get(i), 8, 5 + i * 12, 0xFFFFFFFF);
+        } else if (m == SATUR) {
+            var hunger = mc.player.getHungerManager();
+            String text = String.format("Еда %d  •  насыщение %.1f", hunger.getFoodLevel(), hunger.getSaturationLevel());
+            w = tw(text) + 18;
+            h = 18;
+            panel(ctx, w, h, 8, accent);
+            txt(ctx, text, 11, 4, 0xFFFFFFFF);
         } else {
             boolean circle = m.opt(2).equals("Круглый");
             w = circle ? 90 : 130;
