@@ -107,6 +107,21 @@ class Glow {
         for (int[] f : faces) quad(v[f[0]], v[f[1]], v[f[2]], v[f[3]], rgb, alpha * 0.6, alpha * 0.3);
     }
 
+    /** гранёный кристалл, крутится вокруг своей оси */
+    void crystal(Vec3d p, double size, double spin, int rgb, double alpha) {
+        Vec3d top = p.add(0, size * 2, 0), bottom = p.subtract(0, size * 2, 0);
+        for (int i = 0; i < 4; i++) {
+            double a = spin + i * Math.PI / 2, b = a + Math.PI / 2;
+            Vec3d v1 = p.add(Math.cos(a) * size, 0, Math.sin(a) * size);
+            Vec3d v2 = p.add(Math.cos(b) * size, 0, Math.sin(b) * size);
+            double facet = 0.35 + 0.65 * Math.abs(Math.cos(a));
+            quad(v1, v2, top, top, rgb, alpha * facet, alpha * facet);
+            quad(v1, v2, bottom, bottom, rgb, alpha * facet * 0.6, alpha * facet * 0.6);
+            beam(v1, top, size * 0.08, rgb, alpha);
+            beam(v1, bottom, size * 0.08, rgb, alpha * 0.7);
+        }
+    }
+
     /** килл-эффект, t от 0 до 1 */
     void kill(String type, Vec3d base, double height, double t, int rgb, long seed) {
         Random r = new Random(seed);
