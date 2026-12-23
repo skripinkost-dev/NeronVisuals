@@ -42,7 +42,10 @@ import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.option.Perspective;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Arm;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.MathHelper;
+import net.minecraft.client.gui.PlayerSkinDrawer;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.client.option.CloudRenderMode;
 import net.minecraft.particle.ParticlesMode;
 import net.minecraft.util.math.RotationAxis;
@@ -72,18 +75,19 @@ public class NeronVisuals implements ClientModInitializer {
         final String name;
         final String[] values;
         int i;
-        boolean slider;
+        boolean slider, bind;
         Opt(String name, String... values) { this.name = name; this.values = values; }
-        String get() { return values[i]; }
+        String get() { return bind ? keyName(i) : values[i]; }
         boolean yes() { return get().equals("Да"); }
-        void cycle(int d) { i = Math.floorMod(i + d, values.length); }
+        void cycle(int d) { if (!bind) i = Math.floorMod(i + d, values.length); }
     }
 
     static class Module {
         final String id, title;
         String cat;
         Opt[] opts;
-        boolean on, open;
+        boolean on, open, down;
+        int key;
         Module(String id, String title, String cat, Opt... opts) {
             this.id = id; this.title = title; this.cat = cat; this.opts = opts;
             ALL.add(this);
@@ -100,7 +104,7 @@ public class NeronVisuals implements ClientModInitializer {
 
     static final List<Module> ALL = new ArrayList<>();
     static final List<Hud> HUDS = new ArrayList<>();
-    static final String[] CATS = {"Visuals", "HUD", "Player", "Helpers", "Косметика", "Настройки"};
+    static final String[] CATS = {"Render", "Utility", "HUD", "Cosmetics", "Theme", "Configs"};
 
     static Opt color() { return new Opt("Цвет", "Фиолетовый", "Голубой", "Красный", "Зелёный", "Розовый", "Белый"); }
     static Opt size() { return slider("Размер", 50, 200, 5, 100, "%"); }
@@ -115,7 +119,7 @@ public class NeronVisuals implements ClientModInitializer {
     }
 
     static float num(Module m, String name) {
-        for (Opt o : m.opts) if (o.name.equals(name)) return Float.parseFloat(o.get().replaceAll("[^0-9.]", ""));
+        for (Opt o : m.opts) if (o.name.equals(name)) return Float.parseFloat(o.get().replaceAll("[^0-9.\\-]", ""));
         return 100;
     }
 
@@ -153,16 +157,17 @@ public class NeronVisuals implements ClientModInitializer {
 
     static final Module KILL = new Module("kill", "Kill Effect", "Visuals",
             new Opt("Анимация", "Рассыпание", "Души", "Молния", "Осколки", "Воронка",
-                    "Фейерверк", "Заморозка", "Бабочки", "Бездна", "Луч"),
+                    "Фейерверк", "Заморозка", "Бабочки", "Бездна", "Луч", "Шахед"),
             color(), new Opt("Скорость", "1.0x", "1.5x", "2.0x", "0.5x"),
             yes("Игроки"), yes("Мобы"), yes("Звук"));
     static final Module PEARL = new Module("pearl", "Pearl Trajectory", "Visuals", color());
-    static final Module CROSS = new Module("cross", "Прицел-кольцо", "Visuals", color(),
+    static final Module CROSS = new Module("cross", "Crosshair", "Visuals", color(),
             slider("Радиус", 3, 20, 1, 6, ""));
 
     static class Fx {
         final double x, y, z, height;
         final long start = System.currentTimeMillis();
+        boolean boomed;
         Fx(LivingEntity e) { x = e.getX(); y = e.getY(); z = e.getZ(); height = e.getHeight(); }
     }
 
@@ -308,6 +313,9 @@ public class NeronVisuals implements ClientModInitializer {
             case "cape" -> "Развевается при беге";
             case "sky" -> "Небо, облака и туман";
             case "optim" -> "Настройки игры для FPS";
+            case "cinematic" -> "Метель, туман и сугробики";
+            case "fake" -> "Фейковый игрок, стрелки";
+            case "pvp" -> "Помогает в PvP";
             default -> "ПКМ: настройки";
         };
     }
@@ -425,12 +433,242 @@ public class NeronVisuals implements ClientModInitializer {
         o.write();
     }
 
-    private static Opt held;
-    private static int heldX, heldW;
+    static final Module ZOOM = new Module("zoom", "Zoom (держи C)", "Visuals", slider("Приближение", 2, 10, 1, 4, "x"));
+    static final Module ASPECT = new Module("aspect", "Aspect Ratio", "Visuals",
+            new Opt("Формат", "4:3", "16:10", "1:1", "21:9"));
+    static final Module HAND = new Module("hand", "Custom Hand", "Visuals",
+            slider("Вправо", -100, 100, 5, 0, ""), slider("Вверх", -100, 100, 5, 0, ""), slider("Вперёд", -100, 100, 5, 0, ""),
+            slider("Размер", 40, 160, 5, 100, "%"));
+    static final Module TWEAKS = new Module("tweaks", "Render Tweaks", "Visuals",
+            yes("Убрать огонь"), yes("Убрать воду"));
+    static final Module ITEMGLOW = new Module("itemglow", "Item Highlighter", "Visuals", color(),
+            slider("Размер", 40, 250, 10, 100, "%"));
+    static final Module KEYS = new Module("keys", "Keystrokes", "HUD", size(), color());
+    static final Module DEATH = new Module("death", "Метка смерти", "HUD");
+    static final Module LOCK = new Module("lock", "Lock Slot", "Utilities", slider("Слот", 1, 9, 1, 1, ""));
+    static final Module LEAVE = new Module("leave", "Auto Leave", "Utilities", slider("Здоровье", 2, 18, 1, 6, " HP"));
+    static final Module TAPE = new Module("tape", "Tape Mouse", "Utilities", new Opt("Кнопка", "Левая", "Правая"));
+
+    private static boolean zooming, taping, wasDead;
+    private static float zoomNow = 1;
+
+    public static float zoomFactor() {
+        zoomNow += ((zooming ? 1f / num(ZOOM, "Приближение") : 1f) - zoomNow) * 0.15f;
+        return zoomNow;
+    }
+
+    public static float aspectFactor() {
+        if (!ASPECT.on) return 1;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        float real = mc.getWindow().getFramebufferWidth() / (float) Math.max(1, mc.getWindow().getFramebufferHeight());
+        float want = switch (ASPECT.opt(0)) { case "4:3" -> 4f / 3; case "16:10" -> 1.6f; case "1:1" -> 1f; default -> 21f / 9; };
+        return real / want;
+    }
+
+    public static void hand(MatrixStack m, Arm arm) {
+        if (!HAND.on) return;
+        int side = arm == Arm.RIGHT ? 1 : -1;
+        m.translate(side * num(HAND, "Вправо") / 200f, num(HAND, "Вверх") / 200f, -num(HAND, "Вперёд") / 200f);
+        float k = num(HAND, "Размер") / 100f;
+        m.scale(k, k, k);
+    }
+
+    public static boolean hideFire() { return TWEAKS.on && flag(TWEAKS, "Убрать огонь"); }
+    public static boolean hideWater() { return TWEAKS.on && flag(TWEAKS, "Убрать воду"); }
+
+    public static boolean slotLocked() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return LOCK.on && mc.player != null && mc.player.getInventory().selectedSlot == (int) num(LOCK, "Слот") - 1;
+    }
+
+    private static void utilities(MinecraftClient mc) {
+        var p = mc.player;
+        if (DEATH.on && p.isDead() && !wasDead) {
+            point = p.getPos();
+            GPS.on = true;
+        }
+        wasDead = p.isDead();
+        if (LEAVE.on && !p.isDead() && p.getHealth() <= num(LEAVE, "Здоровье") && mc.getNetworkHandler() != null
+                && !mc.isInSingleplayer()) {
+            LEAVE.on = false;
+            save();
+            mc.getNetworkHandler().getConnection().disconnect(Text.literal("NeronVisuals: Auto Leave (мало здоровья)"));
+            return;
+        }
+        boolean want = TAPE.on && mc.currentScreen == null;
+        var key = TAPE.opt(0).equals("Левая") ? mc.options.attackKey : mc.options.useKey;
+        if (want) {
+            key.setPressed(true);
+            taping = true;
+        } else if (taping) {
+            mc.options.attackKey.setPressed(false);
+            mc.options.useKey.setPressed(false);
+            taping = false;
+        }
+    }
+
+    static Opt held;
+    static int heldX, heldW;
     private static float islandWidth = 120;
     private static final Map<Integer, List<Vec3d>> PEARLS = new HashMap<>();
 
+    static final Module CINEMATIC = new Module("cinematic", "Cinematic", "Visuals",
+            yes("Туман метели"), slider("Густота тумана", 0, 100, 5, 40, "%"), yes("Метель"),
+            slider("Снежинки метели", 20, 400, 10, 120, ""), slider("Скорость метели", 20, 300, 10, 90, "%"),
+            yes("Сугробики на блоках"), slider("Радиус сугробиков", 4, 32, 2, 16, ""),
+            slider("Плотность сугробиков", 10, 100, 5, 60, "%"));
+    static final Module FAKE = new Module("fake", "FakePlayer", "Utilities");
+
+    public static float blizzardFog() {
+        return CINEMATIC.on && flag(CINEMATIC, "Туман метели") ? num(CINEMATIC, "Густота тумана") / 100 : 0;
+    }
+
+    static final String DEFAULT_CONFIG = "autocfg";
+    static String activeConfig = DEFAULT_CONFIG;
+
+    static Path configDir() {
+        return FabricLoader.getInstance().getConfigDir().resolve("neronvisuals-configs");
+    }
+
+    static Path configPath(String name) { return configDir().resolve(name + ".properties"); }
+
+    private static Path activeFile() { return configDir().resolve("active.txt"); }
+
+    static List<String> configs() {
+        List<String> names = new ArrayList<>();
+        names.add(DEFAULT_CONFIG);
+        try (var files = Files.list(configDir())) {
+            files.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".properties"))
+                    .map(n -> n.substring(0, n.length() - 11)).filter(n -> !n.equals(DEFAULT_CONFIG))
+                    .sorted().forEach(names::add);
+        } catch (Exception ignored) {
+        }
+        return names;
+    }
+
+    static void saveConfig(String name) {
+        save();
+        copy(CONFIG, configPath(name));
+    }
+
+    // новый конфиг сразу становится активным
+    static void createConfig(String name) {
+        if (name.isEmpty() || configs().contains(name)) return;
+        activeConfig = name;
+        save();
+        writeActive();
+    }
+
+    static void selectConfig(String name) {
+        save();
+        activeConfig = name;
+        writeActive();
+        if (Files.exists(configPath(name))) {
+            copy(configPath(name), CONFIG);
+            load();
+        }
+        save();
+    }
+
+    static void deleteConfig(String name) {
+        if (name.equals(DEFAULT_CONFIG)) return;
+        if (name.equals(activeConfig)) selectConfig(DEFAULT_CONFIG);
+        try {
+            Files.deleteIfExists(configPath(name));
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static void copy(Path from, Path to) {
+        try {
+            Files.createDirectories(configDir());
+            Files.copy(from, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static void writeActive() {
+        try {
+            Files.createDirectories(configDir());
+            Files.writeString(activeFile(), activeConfig);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    static Opt bind(String name, int code) {
+        Opt o = new Opt(name, "");
+        o.bind = true;
+        o.i = code;
+        return o;
+    }
+
+    static String keyName(int code) {
+        if (code == 0) return "Нет";
+        if (code < 0) return "M" + (-code);
+        return InputUtil.Type.KEYSYM.createFromCode(code).getLocalizedText().getString();
+    }
+
+    // PvPHelper: берёт предмет из хотбара, использует и возвращает прежний слот
+    static final Module PVP = new Module("pvp", "PvPHelper", "Utility",
+            bind("Пёрл", -3), bind("Трапка", 0), bind("Пласт", 0));
+    private static final boolean[] PVP_DOWN = new boolean[3];
+    private static int returnSlot = -1, returnTicks;
+
+    private static void pvpHelper(MinecraftClient mc) {
+        var inventory = mc.player.getInventory();
+        if (returnSlot >= 0 && --returnTicks <= 0) {
+            inventory.selectedSlot = returnSlot;
+            returnSlot = -1;
+        }
+        long window = mc.getWindow().getHandle();
+        for (int n = 0; n < 3; n++) {
+            int code = PVP.opts[n].i;
+            boolean pressed = code != 0 && (code < 0
+                    ? GLFW.glfwGetMouseButton(window, -code - 1) == GLFW.GLFW_PRESS
+                    : InputUtil.isKeyPressed(window, code));
+            boolean clicked = pressed && !PVP_DOWN[n];
+            PVP_DOWN[n] = pressed;
+            if (!clicked || !PVP.on || mc.currentScreen != null || returnSlot >= 0) continue;
+            for (int slot = 0; slot < 9; slot++) {
+                if (!pvpItem(n, inventory.getStack(slot))) continue;
+                returnSlot = inventory.selectedSlot;
+                returnTicks = 3;
+                inventory.selectedSlot = slot;
+                mc.interactionManager.interactItem(mc.player, Hand.MAIN_HAND);
+                mc.player.swingHand(Hand.MAIN_HAND);
+                break;
+            }
+        }
+    }
+
+    private static boolean pvpItem(int which, ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        if (which == 0) return stack.isOf(Items.ENDER_PEARL);
+        String name = stack.getName().getString().toLowerCase();
+        return which == 1 ? name.contains("трапка") || stack.isOf(Items.NETHERITE_SCRAP)
+                : name.contains("пласт") || stack.isOf(Items.DRIED_KELP);
+    }
+
+    // переключение функций по назначенным клавишам
+    private static void binds(MinecraftClient mc) {
+        for (Module m : ALL) {
+            if (m.key == 0) continue;
+            boolean pressed = InputUtil.isKeyPressed(mc.getWindow().getHandle(), m.key);
+            if (pressed && !m.down && mc.currentScreen == null) toggle(m);
+            m.down = pressed;
+        }
+    }
+
     static {
+        for (Module m : ALL) {
+            if (m.cat.equals("Косметика")) m.cat = "Visuals";
+            if (m.cat.equals("Player") || m.cat.equals("Helpers")) m.cat = "Utilities";
+        }
+        new Hud(KEYS, 6, 260);
+        add(CROSS, new Opt("Вид", "Кольцо", "Крест", "Точка"));
         add(HIT, slider("Разлёт", 30, 250, 10, 100, "%"), slider("Размер частиц", 40, 250, 10, 100, "%"));
         add(JUMP, slider("Длительность", 300, 2000, 100, 900, " мс"), slider("Толщина", 30, 300, 10, 100, "%"));
         add(TRAILS, slider("Длина", 200, 2000, 100, 600, " мс"), slider("Ширина", 10, 150, 5, 50, "%"),
@@ -449,8 +687,17 @@ public class NeronVisuals implements ClientModInitializer {
         add(DOG, slider("Дистанция", 50, 300, 10, 100, "%"));
         add(MARK, yes("По центру"), slider("Прозрачность", 30, 100, 5, 92, "%"), slider("Скругление", 0, 12, 1, 12, ""),
                 yes("Время"));
-        for (Module m : List.of(OPTIM)) m.cat = "Helpers";
+        OPTIM.cat = "Utilities";
         for (Module m : List.of(VIS, THEME, FONT, SOUNDS, SOUND, CRIT)) m.cat = "Настройки";
+        for (Module m : ALL) {
+            m.cat = switch (m.cat) {
+                case "Visuals" -> "Render";
+                case "Utilities", "Helpers", "Player" -> "Utility";
+                case "Настройки" -> "Theme";
+                default -> m.cat;
+            };
+        }
+        for (Module m : List.of(DOG, WINGS, CAPE, HAT, HALO)) m.cat = "Cosmetics";
         new Hud(EFFECTHUD, 6, 240);
         new Hud(TOTEM, 6, 190);
         new Hud(COOL, 6, 215);
@@ -477,6 +724,11 @@ public class NeronVisuals implements ClientModInitializer {
         MAINMENU.on = true;
         SOUNDS.on = true;
         load();
+        try {
+            if (Files.exists(activeFile())) activeConfig = Files.readString(activeFile()).trim();
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
         WorldRenderEvents.AFTER_ENTITIES.register(NeronVisuals::renderWorld);
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "NeronVisuals меню", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "NeronVisuals"));
@@ -487,7 +739,11 @@ public class NeronVisuals implements ClientModInitializer {
         KeyBinding lookKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "FreeLook (держать)", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_V, "NeronVisuals"));
 
+        KeyBinding zoomKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "Zoom (держать)", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_C, "NeronVisuals"));
+
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            zooming = ZOOM.on && zoomKey.isPressed() && mc.currentScreen == null;
             if (MAINMENU.on && mc.currentScreen instanceof TitleScreen) mc.setScreen(new Menu());
             boolean hold = FREELOOK.on && lookKey.isPressed() && mc.player != null && mc.currentScreen == null;
             if (hold && !looking) {
@@ -524,7 +780,7 @@ public class NeronVisuals implements ClientModInitializer {
                 float volume = Integer.parseInt(SOUND.opt(1).replace("%", "")) / 100f;
                 player.playSound(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, volume, Float.parseFloat(SOUND.opt(0)));
             }
-            return ActionResult.PASS;
+            return entity == Extras.fake ? ActionResult.FAIL : ActionResult.PASS;
         });
 
         HudRenderCallback.EVENT.register((ctx, counter) -> {
@@ -534,7 +790,17 @@ public class NeronVisuals implements ClientModInitializer {
             for (Hud hud : HUDS) if (hud.m.on) draw(ctx, mc, hud, editing);
             if (CROSS.on && mc.options.getPerspective().isFirstPerson()) {
                 int radius = Integer.parseInt(CROSS.opt(1));
-                for (int i = 0; i < 48; i++) {
+                String view = "Кольцо";
+                for (Opt o : CROSS.opts) if (o.name.equals("Вид")) view = o.get();
+                int cx = ctx.getScaledWindowWidth() / 2, cy = ctx.getScaledWindowHeight() / 2, col = 0xFF000000 | rgb(CROSS.opt(0));
+                if (view.equals("Крест")) {
+                    ctx.fill(cx - radius, cy, cx - 2, cy + 1, col);
+                    ctx.fill(cx + 3, cy, cx + radius + 1, cy + 1, col);
+                    ctx.fill(cx, cy - radius, cx + 1, cy - 2, col);
+                    ctx.fill(cx, cy + 3, cx + 1, cy + radius + 1, col);
+                } else if (view.equals("Точка")) {
+                    round(ctx, cx - 2, cy - 2, 4, 4, 2, col);
+                } else for (int i = 0; i < 48; i++) {
                     double a = i * Math.PI / 24;
                     int x = ctx.getScaledWindowWidth() / 2 + (int) Math.round(Math.cos(a) * radius);
                     int y = ctx.getScaledWindowHeight() / 2 + (int) Math.round(Math.sin(a) * radius);
@@ -668,6 +934,13 @@ public class NeronVisuals implements ClientModInitializer {
             TRAIL.add(new double[]{p.getX(), p.getY(), p.getZ(), System.currentTimeMillis()});
         }
         kills(mc);
+        binds(mc);
+        pvpHelper(mc);
+        Extras.tickFake(mc, FAKE.on);
+        Extras.tickDrifts(mc, CINEMATIC.on && flag(CINEMATIC, "Сугробики на блоках"),
+                (int) num(CINEMATIC, "Радиус сугробиков"), (int) num(CINEMATIC, "Плотность сугробиков"));
+        utilities(mc);
+        if (mc.player == null || mc.world == null) return;
         if (TIME.on) {
             long day = switch (TIME.opt(0)) { case "Закат" -> 12500L; case "Ночь" -> 18000L; case "Рассвет" -> 23200L; default -> 6000L; };
             mc.world.getLevelProperties().setTimeOfDay(day);
@@ -727,7 +1000,7 @@ public class NeronVisuals implements ClientModInitializer {
                 boolean wanted = e instanceof PlayerEntity ? KILL.opts[3].yes() : KILL.opts[4].yes();
                 if (!KILL.on || !wanted) continue;
                 EFFECTS.add(new Fx(e));
-                if (KILL.opts[5].yes()) {
+                if (KILL.opts[5].yes() && !KILL.opt(0).equals("Шахед")) {
                     var sound = switch (KILL.opt(0)) {
                         case "Молния" -> SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER;
                         case "Фейерверк" -> SoundEvents.ENTITY_FIREWORK_ROCKET_BLAST;
@@ -739,7 +1012,7 @@ public class NeronVisuals implements ClientModInitializer {
             }
         }
         float speed = Float.parseFloat(KILL.opt(2).replace("x", "")) * percent(VIS.opts[2]);
-        EFFECTS.removeIf(fx -> !KILL.on || (System.currentTimeMillis() - fx.start) * speed > num(KILL, "Длительность"));
+        EFFECTS.removeIf(fx -> !KILL.on || (System.currentTimeMillis() - fx.start) * speed > (KILL.opt(0).equals("Шахед") ? 3500 : num(KILL, "Длительность")));
     }
 
     private static void extras(MinecraftClient mc) {
@@ -877,6 +1150,7 @@ public class NeronVisuals implements ClientModInitializer {
             band(out, matrices, me.x, y, me.z, 0.34 * k, 0.48 * k, c, 140, 0);
         }
         renderGlow(context, out, matrices, delta, now);
+        if (CINEMATIC.on) cinematic(context, out, matrices, delta, now);
         cosmetics(out, matrices, delta, now);
         if (BLOCK.on && mc.crosshairTarget instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK) {
             Box box = new Box(hit.getBlockPos()).expand(0.003);
@@ -912,6 +1186,29 @@ public class NeronVisuals implements ClientModInitializer {
         matrices.pop();
     }
 
+    private static void cinematic(WorldRenderContext context, VertexConsumerProvider out, MatrixStack matrices,
+                                  float delta, long now) {
+        for (Vec3d d : Extras.DRIFTS) {
+            Vec3d tip = d.add(0, 0.14, 0);
+            for (int i = 0; i < 8; i++) {
+                Vec3d a = around(d.x, d.y + 0.005, d.z, 0.38, i, 8), b = around(d.x, d.y + 0.005, d.z, 0.38, i + 1, 8);
+                quad(out, matrices, 0xFFD4DCE8, 0xFFFFFFFF, a, b, tip, tip);
+            }
+        }
+        if (!flag(CINEMATIC, "Метель")) return;
+        Glow glow = new Glow(out, matrices, context.camera(), 1f);
+        Vec3d me = MinecraftClient.getInstance().player.getLerpedPos(delta);
+        double speed = num(CINEMATIC, "Скорость метели") / 100;
+        for (int i = 0; i < num(CINEMATIC, "Снежинки метели"); i++) {
+            double x = wrap(i * 5.17 + now * speed / 400.0 + Math.sin(now / 900.0 + i), me.x);
+            double z = wrap(i * 11.93 + now * speed / 900.0, me.z);
+            double fall = (i * 0.618 + now * speed / 4000.0) % 1;
+            Vec3d p = new Vec3d(x, me.y + 9 - fall * 11, z);
+            Vec3d right = glow.right.multiply(0.035), up = glow.up.multiply(0.035);
+            glow.quad(p.subtract(right), p.add(up), p.add(right), p.subtract(up), 0xFFFFFF, 210, 210);
+        }
+    }
+
     private static void renderGlow(WorldRenderContext context, VertexConsumerProvider out, MatrixStack matrices,
                                    float delta, long now) {
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -942,7 +1239,21 @@ public class NeronVisuals implements ClientModInitializer {
             }
         }
 
+        if (ITEMGLOW.on) {
+            double k = num(ITEMGLOW, "Размер") / 100;
+            for (var e : mc.world.getEntities()) {
+                if (!(e instanceof ItemEntity) || e.squaredDistanceTo(mc.player) > 1024) continue;
+                Vec3d pos = e.getLerpedPos(delta).add(0, 0.3, 0);
+                glow.orb(pos, 0.35 * k, rgb(ITEMGLOW.opt(0)), 110);
+                glow.star(pos.add(0, 0.3, 0), 0.14 * k, now / 500.0 + e.getId(), rgb(ITEMGLOW.opt(0)), 220);
+            }
+        }
+
         for (Fx fx : EFFECTS) {
+            if (KILL.opt(0).equals("Шахед")) {
+                shahed(mc, glow, out, matrices, fx, (now - fx.start) * speed / 3500.0);
+                continue;
+            }
             double speedKill = Float.parseFloat(KILL.opt(2).replace("x", "")) * speed;
             double t = Math.min(1, (now - fx.start) * speedKill / num(KILL, "Длительность"));
             glow.kill(KILL.opt(0), new Vec3d(fx.x, fx.y, fx.z), fx.height, t, rgb(KILL.opt(1)), fx.start);
@@ -1042,6 +1353,53 @@ public class NeronVisuals implements ClientModInitializer {
                     }
                 }
             }
+        }
+    }
+
+    private static void shahed(MinecraftClient mc, Glow glow, VertexConsumerProvider out, MatrixStack matrices, Fx fx, double t) {
+        Vec3d hit = new Vec3d(fx.x, fx.y + 0.4, fx.z);
+        Cosmetics model = new Cosmetics(out, matrices);
+        double impact = 0.55;
+        if (t < impact) {
+            double k = t / impact;
+            Vec3d start = hit.add(-14, 13, -9);
+            Vec3d pos = start.lerp(hit, k * (0.5 + 0.5 * k));
+            Vec3d dir = hit.subtract(start);
+            matrices.push();
+            matrices.translate(pos.x, pos.y, pos.z);
+            matrices.multiply(RotationAxis.POSITIVE_Y.rotation((float) Math.atan2(dir.x, dir.z)));
+            matrices.multiply(RotationAxis.POSITIVE_X.rotation((float) Math.atan2(-dir.y, Math.hypot(dir.x, dir.z))));
+            model.at(Vec3d.ZERO, 0);
+            model.drone();
+            matrices.pop();
+            glow.orb(pos.subtract(dir.normalize().multiply(0.9)), 0.3, 0xFFA030, 180);
+            return;
+        }
+        double k = Math.min(1, (t - impact) / (1 - impact));
+        if (!fx.boomed) {
+            fx.boomed = true;
+            if (KILL.opts[5].yes()) {
+                mc.player.playSound(SoundEvents.ENTITY_FIREWORK_ROCKET_LARGE_BLAST, 1f, 0.5f);
+                mc.player.playSound(SoundEvents.ENTITY_LIGHTNING_BOLT_IMPACT, 1f, 0.6f);
+            }
+        }
+        java.util.Random r = new java.util.Random(fx.start);
+        double grow = 1 - Math.pow(1 - k, 3), heat = 255 * Math.max(0, 1 - k * 1.8);
+        glow.orb(hit.add(0, grow, 0), 0.5 + grow * 3, 0xFF7A18, heat);
+        glow.orb(hit.add(0, grow * 0.7, 0), 0.3 + grow * 1.6, 0xFFE28A, heat);
+        glow.ring(hit.subtract(0, 0.35, 0), grow * 5, 0.4, 0xFFB060, heat);
+        for (int i = 0; i < 45; i++) {
+            Vec3d dir = new Vec3d(r.nextGaussian(), Math.abs(r.nextGaussian()), r.nextGaussian()).normalize();
+            Vec3d pos = hit.add(dir.multiply(grow * (1.5 + r.nextDouble() * 3))).add(0, -k * k * 3, 0);
+            if (i % 2 == 0) glow.orb(pos, 0.12 * (1 - k), 0xFF8C20, 255 * (1 - k));
+            else {
+                model.at(pos, (float) (k * 700 + i * 40));
+                model.chunk(0.07, 0x2A2420);
+            }
+        }
+        for (int i = 0; i < 28; i++) {
+            Vec3d pos = hit.add(r.nextGaussian() * 0.8 * grow, r.nextDouble() * 3.5 * grow + k, r.nextGaussian() * 0.8 * grow);
+            model.smoke(pos, glow.right, glow.up, 0.3 + r.nextDouble() * 0.6 * grow, (int) (170 * (1 - k)));
         }
     }
 
@@ -1196,6 +1554,19 @@ public class NeronVisuals implements ClientModInitializer {
                 ctx.drawItem(stack, x, y);
                 ctx.drawStackOverlay(font, stack, x, y);
             }
+        } else if (m == KEYS) {
+            var o = mc.options;
+            KeyBinding[] keys = {o.forwardKey, o.leftKey, o.backKey, o.rightKey, o.attackKey, o.useKey, o.jumpKey};
+            String[] names = {"W", "A", "S", "D", "ЛКМ", "ПКМ", "—"};
+            int[][] box = {{22, 0, 20, 20}, {0, 22, 20, 20}, {22, 22, 20, 20}, {44, 22, 20, 20},
+                    {0, 44, 31, 18}, {33, 44, 31, 18}, {0, 64, 64, 14}};
+            w = 64;
+            h = 78;
+            for (int i = 0; i < 7; i++) {
+                int[] b = box[i];
+                round(ctx, b[0], b[1], b[2], b[3], 5, keys[i].isPressed() ? (accent & 0xFFFFFF) | 0xE0000000 : 0xC00F0E17);
+                txt(ctx, names[i], b[0] + (b[2] - tw(names[i])) / 2, b[1] + (b[3] - 8) / 2, 0xFFFFFFFF);
+            }
         } else if (m == GPS) {
             String text = "GPS: нажми H";
             if (point != null) {
@@ -1308,161 +1679,7 @@ public class NeronVisuals implements ClientModInitializer {
         txt(ctx, v, x + w - 8 - tw(v), y + 3, 0xFFD2B8FF);
     }
 
-    static class Gui extends Screen {
-        private String cat = "Visuals", query = "";
-        private int scroll;
-        private boolean opened;
-
-        Gui() { super(Text.literal("NeronVisuals")); }
-
-        private int left() { return width / 2 - 180; }
-        private int top() { return height / 2 - 112; }
-
-        private List<Module> shown() {
-            List<Module> list = new ArrayList<>();
-            for (Module m : ALL) {
-                boolean match = query.isEmpty() ? m.cat.equals(cat)
-                        : (m.title + " " + about(m)).toLowerCase().contains(query.toLowerCase());
-                if (match) list.add(m);
-            }
-            return list;
-        }
-
-        private int maxScroll() {
-            int total = 0;
-            for (Module m : shown()) total += 31 + (m.open ? m.opts.length * 17 : 0);
-            return Math.max(0, total - 178);
-        }
-
-        @Override
-        public void render(DrawContext ctx, int mx, int my, float delta) {
-            int x = left(), y = top(), accent = 0xFF000000 | rgb(THEME.opt(0));
-            ctx.fill(0, 0, width, height, 0x80000000);
-            round(ctx, x - 1, y - 1, 362, 226, 14, (accent & 0xFFFFFF) | 0x50000000);
-            round(ctx, x, y, 360, 224, 13, 0xF80D0C13);
-            txt(ctx, "§lNeronVisuals", x + 12, y + 11, accent);
-            round(ctx, x + 112, y + 6, 238, 20, 8, 0xFF1C1A27);
-            boolean blink = System.currentTimeMillis() / 500 % 2 == 0;
-            txt(ctx, query.isEmpty() ? "Поиск функции..." : query + (blink ? "_" : ""), x + 122, y + 12,
-                    query.isEmpty() ? 0xFF6F6B85 : 0xFFFFFFFF);
-            for (int i = 0; i < CATS.length; i++) {
-                if (query.isEmpty() && CATS[i].equals(cat)) round(ctx, x + 8, y + 34 + i * 24, 96, 20, 8, (accent & 0xFFFFFF) | 0x90000000);
-                txt(ctx, CATS[i], x + 18, y + 40 + i * 24, 0xFFFFFFFF);
-            }
-            ctx.enableScissor(x + 112, y + 34, x + 352, y + 212);
-            scroll = Math.min(scroll, maxScroll());
-            int row = y + 34 - scroll;
-            for (Module m : shown()) {
-                round(ctx, x + 112, row, 238, 28, 9, m.on ? 0xFF24203A : 0xFF181621);
-                txt(ctx, m.title, x + 121, row + 4, m.on ? 0xFFFFFFFF : 0xFFBDB8D6);
-                txt(ctx, about(m), x + 121, row + 16, 0xFF6F6B85);
-                round(ctx, x + 320, row + 8, 22, 12, 6, m.on ? accent : 0xFF454158);
-                round(ctx, x + (m.on ? 332 : 322), row + 10, 8, 8, 4, 0xFFFFFFFF);
-                row += 31;
-                if (!m.open) continue;
-                for (Opt o : m.opts) {
-                    drawOpt(ctx, o, x + 120, row, 230);
-                    row += 17;
-                }
-            }
-            ctx.disableScissor();
-            txt(ctx, "§7ЛКМ вкл · ПКМ настройки", x + 12, y + 208, 0xFFFFFFFF);
-        }
-
-        @Override
-        public boolean mouseClicked(double mx, double my, int button) {
-            int x = left(), y = top();
-            for (int i = 0; i < CATS.length; i++) {
-                if (mx >= x + 8 && mx < x + 104 && my >= y + 34 + i * 24 && my < y + 54 + i * 24) {
-                    cat = CATS[i];
-                    query = "";
-                    scroll = 0;
-                    return true;
-                }
-            }
-            if (mx < x + 112 || mx > x + 350 || my < y + 34 || my > y + 212) return false;
-            int row = y + 34 - scroll;
-            for (Module m : shown()) {
-                if (my >= row && my < row + 28) {
-                    if (button == 1) m.open = !m.open;
-                    else toggle(m);
-                    return true;
-                }
-                row += 31;
-                if (!m.open) continue;
-                for (Opt o : m.opts) {
-                    if (my >= row && my < row + 15) {
-                        if (o.slider) {
-                            held = o;
-                            heldX = x + 120;
-                            heldW = 230;
-                            slide(mx);
-                        } else {
-                            o.cycle(button == 1 ? -1 : 1);
-                            save();
-                        }
-                        return true;
-                    }
-                    row += 17;
-                }
-            }
-            return false;
-        }
-
-        @Override
-        public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-            if (held == null) return false;
-            slide(mx);
-            return true;
-        }
-
-        @Override
-        public boolean mouseReleased(double mx, double my, int button) {
-            if (held != null) save();
-            held = null;
-            return true;
-        }
-
-        @Override
-        public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
-            scroll = Math.max(0, Math.min(maxScroll(), scroll - (int) (vertical * 20)));
-            return true;
-        }
-
-        @Override
-        public boolean charTyped(char chr, int modifiers) {
-            if (query.length() < 24) query += chr;
-            scroll = 0;
-            return true;
-        }
-
-        @Override
-        public boolean keyPressed(int key, int scan, int modifiers) {
-            if (key == GLFW.GLFW_KEY_BACKSPACE && !query.isEmpty()) {
-                query = query.substring(0, query.length() - 1);
-                return true;
-            }
-            return super.keyPressed(key, scan, modifiers);
-        }
-
-        @Override
-        protected void init() {
-            if (!opened) menuSound(2);
-            opened = true;
-        }
-
-        @Override
-        public void removed() {
-            held = null;
-            save();
-            menuSound(3);
-        }
-
-        @Override
-        public boolean shouldPause() { return false; }
-    }
-
-    private static void toggle(Module m) {
+    static void toggle(Module m) {
         m.on = !m.on;
         menuSound(4);
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -1477,8 +1694,10 @@ public class NeronVisuals implements ClientModInitializer {
             p.load(in);
             for (Module m : ALL) {
                 m.on = Boolean.parseBoolean(p.getProperty(m.id, String.valueOf(m.on)));
+                m.key = Integer.parseInt(p.getProperty(m.id + ".key", "0"));
                 for (int i = 0; i < m.opts.length; i++) {
-                    m.opts[i].i = Math.floorMod(Integer.parseInt(p.getProperty(m.id + "#" + i, String.valueOf(m.opts[i].i))), m.opts[i].values.length);
+                    int saved = Integer.parseInt(p.getProperty(m.id + "#" + i, String.valueOf(m.opts[i].i)));
+                    m.opts[i].i = m.opts[i].bind ? saved : Math.floorMod(saved, m.opts[i].values.length);
                 }
             }
             for (Hud h : HUDS) {
@@ -1490,11 +1709,12 @@ public class NeronVisuals implements ClientModInitializer {
         }
     }
 
-    private static void save() {
+    static void save() {
         optimize();
         Properties p = new Properties();
         for (Module m : ALL) {
             p.setProperty(m.id, String.valueOf(m.on));
+            p.setProperty(m.id + ".key", String.valueOf(m.key));
             for (int i = 0; i < m.opts.length; i++) p.setProperty(m.id + "#" + i, String.valueOf(m.opts[i].i));
         }
         for (Hud h : HUDS) {
@@ -1506,5 +1726,6 @@ public class NeronVisuals implements ClientModInitializer {
         } catch (Exception e) {
             e.printStackTrace();
         }
+        copy(CONFIG, configPath(activeConfig));
     }
 }

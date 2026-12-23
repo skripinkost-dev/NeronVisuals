@@ -2,6 +2,6 @@
   "required": true,
   "package": "neron.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["CameraMixin", "EntityMixin", "GameRendererMixin", "HandledScreenAccessor", "HeldItemRendererMixin", "InGameHudMixin", "SkyMixin", "FogMixin"],
+  "client": ["CameraMixin", "EntityMixin", "GameRendererMixin", "HandledScreenAccessor", "HeldItemRendererMixin", "InGameHudMixin", "SkyMixin", "FogMixin", "ViewMixin", "HandMixin", "OverlayMixin", "DropMixin", "SessionAccessor", "BlizzardFogMixin"],
   "injectors": { "defaultRequire": 1 }
 }

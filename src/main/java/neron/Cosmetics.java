@@ -50,6 +50,30 @@ class Cosmetics {
         quad(v(x2, y1, z1), v(x2, y1, z2), v(x2, y2, z2), v(x2, y2, z1), shade(rgb, 0.75));
     }
 
+    /** дрон-камикадзе: треугольное крыло, носом по +Z */
+    void drone() {
+        int body = 0x8A8F86, dark = 0x3E423C;
+        box(-0.09, -0.09, -0.7, 0.09, 0.09, 0.8, body);
+        box(-0.05, -0.05, 0.8, 0.05, 0.05, 0.98, dark);
+        for (int s = -1; s <= 1; s += 2) {
+            quad(v(0, 0, 0.55), v(s * 1.1, 0, -0.55), v(s * 1.1, 0, -0.75), v(0, 0, -0.6), shade(body, s > 0 ? 1.1 : 0.9));
+            box(s * 1.08, -0.16, -0.78, s * 1.12, 0.16, -0.52, dark);
+        }
+        box(-0.22, -0.02, -0.76, 0.22, 0.02, -0.72, dark);
+    }
+
+    void chunk(double s, int rgb) { box(-s, -s, -s, s, s, s, rgb); }
+
+    void smoke(Vec3d p, Vec3d side, Vec3d up, double r, int alpha) {
+        Vec3d[] ring = new Vec3d[9];
+        for (int i = 0; i < 9; i++) {
+            double a = i * Math.PI / 4;
+            ring[i] = p.add(side.multiply(Math.cos(a) * r)).add(up.multiply(Math.sin(a) * r));
+        }
+        int color = Math.max(0, Math.min(255, alpha)) << 24 | 0x1E1B1A;
+        for (int i = 0; i < 8; i++) quad(p, p, ring[i + 1], ring[i], color);
+    }
+
     /** перья веером от спины; y — высота плеч */
     void wings(double y, double flap, int rgb, double size) {
         for (int side = -1; side <= 1; side += 2) {
