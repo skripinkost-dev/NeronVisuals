@@ -46,8 +46,8 @@ class Glow {
 
     /** мягкий светящийся шар с белым ядром */
     void orb(Vec3d p, double size, int rgb, double alpha) {
-        for (int i = 0; i < 10; i++) {
-            double a = i * Math.PI / 5, b = (i + 1) * Math.PI / 5;
+        for (int i = 0; i < 16; i++) {
+            double a = i * Math.PI / 8, b = (i + 1) * Math.PI / 8;
             quad(p, p, at(p, b, size), at(p, a, size), rgb, alpha, 0);
             quad(p, p, at(p, b, size * 0.25), at(p, a, size * 0.25), 0xFFFFFF, alpha, 0);
         }

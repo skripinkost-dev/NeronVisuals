@@ -44,10 +44,19 @@ class Cosmetics {
     private void box(double x1, double y1, double z1, double x2, double y2, double z2, int rgb) {
         quad(v(x1, y2, z1), v(x2, y2, z1), v(x2, y2, z2), v(x1, y2, z2), shade(rgb, 1.25));
         quad(v(x1, y1, z1), v(x2, y1, z1), v(x2, y1, z2), v(x1, y1, z2), shade(rgb, 0.55));
-        quad(v(x1, y1, z2), v(x2, y1, z2), v(x2, y2, z2), v(x1, y2, z2), shade(rgb, 1.0));
-        quad(v(x1, y1, z1), v(x2, y1, z1), v(x2, y2, z1), v(x1, y2, z1), shade(rgb, 0.9));
-        quad(v(x1, y1, z1), v(x1, y1, z2), v(x1, y2, z2), v(x1, y2, z1), shade(rgb, 0.75));
-        quad(v(x2, y1, z1), v(x2, y1, z2), v(x2, y2, z2), v(x2, y2, z1), shade(rgb, 0.75));
+        // боковые грани с градиентом: снизу темнее, сверху светлее — модель выглядит объёмнее
+        side(v(x1, y1, z2), v(x2, y1, z2), v(x2, y2, z2), v(x1, y2, z2), rgb, 1.0);
+        side(v(x1, y1, z1), v(x2, y1, z1), v(x2, y2, z1), v(x1, y2, z1), rgb, 0.9);
+        side(v(x1, y1, z1), v(x1, y1, z2), v(x1, y2, z2), v(x1, y2, z1), rgb, 0.74);
+        side(v(x2, y1, z1), v(x2, y1, z2), v(x2, y2, z2), v(x2, y2, z1), rgb, 0.8);
+    }
+
+    private void side(Vec3d low1, Vec3d low2, Vec3d high2, Vec3d high1, int rgb, double light) {
+        VertexConsumer buf = out.getBuffer(RenderLayer.getDebugQuads());
+        var matrix = m.peek().getPositionMatrix();
+        int dark = shade(rgb, light * 0.78), bright = shade(rgb, light * 1.14);
+        for (Vec3d p : new Vec3d[]{low1, low2}) buf.vertex(matrix, (float) p.x, (float) p.y, (float) p.z).color(dark);
+        for (Vec3d p : new Vec3d[]{high2, high1}) buf.vertex(matrix, (float) p.x, (float) p.y, (float) p.z).color(bright);
     }
 
     /** дрон-камикадзе: треугольное крыло, носом по +Z */

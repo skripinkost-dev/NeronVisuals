@@ -291,7 +291,11 @@ public class NeronVisuals implements ClientModInitializer {
         round(ctx, x - 2, y - 2, 186, 25, 9, 0x60000000 | accent);
         round(ctx, x - 1, y - 1, 184, 23, 8, 0xE00F0E17);
         var inv = mc.player.getInventory();
-        round(ctx, x + 1 + inv.selectedSlot * 20, y + 1, 20, 19, 6, 0x90000000 | accent);
+        shownSlot += (inv.selectedSlot - shownSlot) * ease(18);
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(shownSlot * 20, 0, 0);
+        round(ctx, x + 1, y + 1, 20, 19, 6, 0x90000000 | accent);
+        ctx.getMatrices().pop();
         for (int i = 0; i < 9; i++) {
             ItemStack st = inv.getStack(i);
             ctx.drawItem(st, x + 3 + i * 20, y + 2);
@@ -303,6 +307,39 @@ public class NeronVisuals implements ClientModInitializer {
             ctx.drawItem(off, x - 25, y + 2);
             ctx.drawStackOverlay(mc.textRenderer, off, x - 25, y + 2);
         }
+        return true;
+    }
+
+    private static float shownSlot, shownHealth = 20, shownFood = 20, shownTarget, targetPop;
+    private static long frameTime, frameStep = 16, lastTargetDraw;
+
+    // доля пути за этот кадр: одинаково плавно при любом FPS
+    private static float ease(float speed) {
+        return (float) (1 - Math.exp(-speed * frameStep / 1000.0));
+    }
+
+    private static void bar(DrawContext ctx, int x, int y, int w, float part, int color) {
+        round(ctx, x - 1, y - 1, w + 2, 9, 4, 0x45FFFFFF);
+        round(ctx, x, y, w, 7, 3, 0xE8131219);
+        int fill = Math.round(w * Math.max(0, Math.min(1, part)));
+        if (fill > 3) round(ctx, x, y, fill, 7, 3, color);
+    }
+
+    public static boolean statusBars(DrawContext ctx) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (!HOTBAR.on || !flag(HOTBAR, "Полоски здоровья") || mc.player == null) return false;
+        var p = mc.player;
+        int x = ctx.getScaledWindowWidth() / 2 - 91, y = ctx.getScaledWindowHeight() - 39;
+        shownHealth += (p.getHealth() - shownHealth) * ease(12);
+        shownFood += (p.getHungerManager().getFoodLevel() - shownFood) * ease(12);
+        bar(ctx, x, y, 86, shownHealth / p.getMaxHealth(), 0xFFE5484D);
+        bar(ctx, x + 96, y, 86, shownFood / 20f, 0xFFF5A524);
+        String health = String.format("%.0f", p.getHealth() + p.getAbsorptionAmount());
+        txt(ctx, health, x + 43 - tw(health) / 2, y - 1, p.getAbsorptionAmount() > 0 ? 0xFFFFD84A : 0xFFFFFFFF);
+        String food = "" + p.getHungerManager().getFoodLevel();
+        txt(ctx, food, x + 139 - tw(food) / 2, y - 1, 0xFFFFFFFF);
+        if (p.getArmor() > 0) bar(ctx, x, y - 11, 86, p.getArmor() / 20f, 0xFFB8C2D6);
+        if (p.getAir() < p.getMaxAir()) bar(ctx, x + 96, y - 11, 86, p.getAir() / (float) p.getMaxAir(), 0xFF5BC8FF);
         return true;
     }
 
@@ -333,7 +370,6 @@ public class NeronVisuals implements ClientModInitializer {
             case "backsword" -> "Меч за спиной";
             case "dragon" -> "Летает вокруг тебя";
             case "feet" -> "Светящийся круг вокруг тебя";
-            case "autumn" -> "Оранжевое небо, листья, крылья";
             case "shoulder" -> "Котик, попугай или слайм";
             case "knife" -> "3D-нож вместо меча";
             case "season" -> "Дождь, гроза, снег, Хэллоуин";
@@ -821,27 +857,7 @@ public class NeronVisuals implements ClientModInitializer {
     static final Module DRAGON = new Module("dragon", "3D-дракончик", "Cosmetics");
 
     static final Module FEET = new Module("feet", "Кольцо под ногами", "Render", color());
-    static final Module AUTUMN = new Module("autumn", "Пресет: Осень", "Render");
 
-    private static void pick(Module m, int index, String value) {
-        int i = java.util.Arrays.asList(m.opts[index].values).indexOf(value);
-        if (i >= 0) m.opts[index].i = i;
-    }
-
-    // включает весь осенний набор одной кнопкой, выключение убирает его
-    private static void autumn(boolean on) {
-        for (Module m : List.of(SKY, TIME, FOG, AMBIENT, WINGS, FEET, HIT)) m.on = on;
-        if (!on) return;
-        pick(SKY, 0, "Осень");
-        pick(TIME, 0, "Закат");
-        pick(FOG, 1, "Оранжевый");
-        pick(FOG, 0, "90 бл.");
-        pick(AMBIENT, 0, "Листья");
-        pick(WINGS, 0, "Белый");
-        pick(FEET, 0, "Золотой");
-        pick(HIT, 0, "Звёзды");
-        pick(HIT, 2, "Золотой");
-    }
 
     static final Module SHOULDER = new Module("shoulder", "3D-питомец на плече", "Cosmetics", new Opt("Кто", "Котик", "Попугай", "Слайм"));
     static final Module KNIFE = new Module("knife", "3D-нож", "Cosmetics",
@@ -1132,6 +1148,7 @@ public class NeronVisuals implements ClientModInitializer {
         add(PVP, bind("Дезориентация", 0), bind("Явная пыль", 0));
         add(SOUND, new Opt("Звук", "Опыт", "Клип 1", "Клип 3"));
         add(CRIT, new Opt("Звук", "Обычный", "Видео 1", "Видео 2", "Видео 3", "Видео 4"));
+        add(HOTBAR, yes("Полоски здоровья"));
         add(HIT, slider("Разлёт", 30, 250, 10, 100, "%"), slider("Размер частиц", 40, 250, 10, 100, "%"));
         add(JUMP, slider("Длительность", 300, 2000, 100, 900, " мс"), slider("Толщина", 30, 300, 10, 100, "%"));
         add(TRAILS, slider("Длина", 200, 2000, 100, 600, " мс"), slider("Ширина", 10, 150, 5, 50, "%"),
@@ -1229,6 +1246,25 @@ public class NeronVisuals implements ClientModInitializer {
             e.printStackTrace();
         }
         WorldRenderEvents.AFTER_ENTITIES.register(NeronVisuals::renderWorld);
+        WorldRenderEvents.START.register(context -> {
+            var world = MinecraftClient.getInstance().world;
+            if (world == null) return;
+            if (SEASON.on && flag(SEASON, "Менять время")) {
+                world.getLevelProperties().setTimeOfDay(switch (season()) {
+                    case "Хэллоуин" -> 13000L;
+                    case "Осень" -> 11500L;
+                    case "Гроза" -> 14000L;
+                    default -> 6000L;
+                });
+            } else if (TIME.on) {
+                world.getLevelProperties().setTimeOfDay(switch (TIME.opt(0)) {
+                    case "Закат" -> 12500L;
+                    case "Ночь" -> 18000L;
+                    case "Рассвет" -> 23200L;
+                    default -> 6000L;
+                });
+            }
+        });
         KeyBinding menu = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "NeronVisuals меню", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_RIGHT_SHIFT, "NeronVisuals"));
 
@@ -1293,6 +1329,9 @@ public class NeronVisuals implements ClientModInitializer {
         });
 
         HudRenderCallback.EVENT.register((ctx, counter) -> {
+            long frame = System.currentTimeMillis();
+            frameStep = Math.min(100, Math.max(1, frame - frameTime));
+            frameTime = frame;
             MinecraftClient mc = MinecraftClient.getInstance();
             if (mc.player == null || mc.options.hudHidden) return;
             boolean editing = mc.currentScreen instanceof ChatScreen;
@@ -1440,7 +1479,6 @@ public class NeronVisuals implements ClientModInitializer {
         wasOnGround = p.isOnGround();
         double dx = p.getX() - p.prevX, dz = p.getZ() - p.prevZ;
         if (TRAILS.on && dx * dx + dz * dz > 0.001) {
-            TRAIL.add(new double[]{p.getX(), p.getY(), p.getZ(), System.currentTimeMillis()});
         }
         kills(mc);
         binds(mc);
@@ -1637,6 +1675,12 @@ public class NeronVisuals implements ClientModInitializer {
             new Glow(out, matrices, context.camera(), percent(VIS.opts[0])).ring(new Vec3d(r[0], r[1] + 0.01, r[2]), radius, 0.14 * num(JUMP, "Толщина") / 100, c, alpha);
         }
 
+        if (TRAILS.on) {
+            double[] last = TRAIL.isEmpty() ? null : TRAIL.get(TRAIL.size() - 1);
+            if (last == null || Math.hypot(me.x - last[0], me.z - last[2]) > 0.04) {
+                TRAIL.add(new double[]{me.x, me.y, me.z, now});
+            }
+        }
         TRAIL.removeIf(q -> !TRAILS.on || now - q[3] > num(TRAILS, "Длина"));
         double base = TRAILS.opt(1).equals("Пояс") ? 0.7 : 0.05;
         for (int i = 1; i < TRAIL.size(); i++) {
@@ -2044,6 +2088,10 @@ public class NeronVisuals implements ClientModInitializer {
                 new Vec3d(b.maxX, b.maxY, b.maxZ), new Vec3d(b.minX, b.maxY, b.maxZ)};
     }
 
+    private static boolean icon(String part) {
+        return part.endsWith("FPS") || part.endsWith(" ms") || part.endsWith("TPS");
+    }
+
     static void round(DrawContext ctx, int x, int y, int w, int h, int r, int color) {
         ctx.getMatrices().push();
         ctx.getMatrices().translate(x, y, 0);
@@ -2072,8 +2120,21 @@ public class NeronVisuals implements ClientModInitializer {
             t = mc.player;
         }
         if (m == MARK && flag(m, "По центру")) hud.x = (ctx.getScaledWindowWidth() - hud.w) / 2;
+        if (m == TARGET) {
+            long frame = System.currentTimeMillis();
+            if (frame - lastTargetDraw > 200) {
+                targetPop = 0;
+                shownTarget = t.getHealth();
+            }
+            lastTargetDraw = frame;
+            targetPop += (1 - targetPop) * ease(14);
+            shownTarget += (t.getHealth() - shownTarget) * ease(9);
+        }
         ctx.getMatrices().push();
         ctx.getMatrices().translate(hud.x, hud.y, 0);
+        if (m == TARGET) {
+            ctx.getMatrices().translate(0, (1 - targetPop) * 14, 0);
+        }
         ctx.getMatrices().scale(scale, scale, 1);
         int w = 0, h = 0;
         if (m == MARK) {
@@ -2101,7 +2162,7 @@ public class NeronVisuals implements ClientModInitializer {
                 parts.add(String.format("%02d:%02d", time.getHour(), time.getMinute()));
             }
             int total = 16;
-            for (String part : parts) total += tw(part) + 16;
+            for (String part : parts) total += tw(part) + 16 + (icon(part) ? 11 : 0);
             islandWidth += (total - islandWidth) * 0.2f;
             w = Math.round(islandWidth);
             h = 24;
@@ -2114,6 +2175,19 @@ public class NeronVisuals implements ClientModInitializer {
             for (int i = 0; i < parts.size(); i++) {
                 if (i > 0) {
                     round(ctx, cx - 9, 11, 3, 3, 1, 0x90000000 | (accent & 0xFFFFFF));
+                }
+                if (icon(parts.get(i))) {
+                    int color = 0xFF000000 | (accent & 0xFFFFFF);
+                    if (parts.get(i).endsWith("FPS")) {
+                        for (int b = 0; b < 3; b++) ctx.fill(cx + b * 3, 14 - b * 3, cx + b * 3 + 2, 16, color);
+                    } else if (parts.get(i).endsWith(" ms")) {
+                        for (int b = 0; b < 4; b++) ctx.fill(cx + b * 2, 14 - b * 2, cx + b * 2 + 1, 16, color);
+                    } else {
+                        round(ctx, cx, 8, 8, 8, 4, color);
+                        ctx.fill(cx + 3, 10, cx + 4, 13, 0xFF15131C);
+                        ctx.fill(cx + 3, 12, cx + 6, 13, 0xFF15131C);
+                    }
+                    cx += 11;
                 }
                 txt(ctx, parts.get(i), cx, 7, i == 0 ? 0xFFFFFFFF : 0xFFD6D2EA);
                 cx += tw(parts.get(i)) + 14;
@@ -2231,7 +2305,7 @@ public class NeronVisuals implements ClientModInitializer {
             panel(ctx, w, h, radius, accent);
             String name = font.trimToWidth(t.getName().getString(), circle ? 70 : 118);
             String hp = String.format("%.1f HP", t.getHealth());
-            float part = Math.max(0, Math.min(1, t.getHealth() / t.getMaxHealth()));
+            float part = Math.max(0, Math.min(1, shownTarget / t.getMaxHealth()));
             // у игроков слева голова скина
             boolean head = !circle && t instanceof AbstractClientPlayerEntity;
             if (head) PlayerSkinDrawer.draw(ctx, ((AbstractClientPlayerEntity) t).getSkinTextures(), 7, 6, 22);
@@ -2274,7 +2348,6 @@ public class NeronVisuals implements ClientModInitializer {
     static void toggle(Module m) {
         m.on = !m.on;
         menuSound(4);
-        if (m == AUTUMN) autumn(m.on);
         MinecraftClient mc = MinecraftClient.getInstance();
         if (!m.on && m == BRIGHT && mc.player != null) mc.player.removeStatusEffect(StatusEffects.NIGHT_VISION);
         save();

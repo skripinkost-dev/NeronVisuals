@@ -32,6 +32,7 @@ class Menu extends Screen {
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("neronvisuals-menu.properties");
     private static final List<String> NICKS = new ArrayList<>();
     private static Session original;
+    private static java.util.concurrent.CompletableFuture<com.mojang.authlib.yggdrasil.ProfileResult> originalProfile;
     private static int theme;
     private static boolean snow = true, loaded;
 
@@ -47,6 +48,7 @@ class Menu extends Screen {
         if (loaded) return;
         loaded = true;
         original = MinecraftClient.getInstance().getSession();
+        originalProfile = ((SessionAccessor) MinecraftClient.getInstance()).neron$profile();
         if (!Files.exists(FILE)) return;
         Properties p = new Properties();
         try (Reader in = Files.newBufferedReader(FILE, StandardCharsets.UTF_8)) {
@@ -82,7 +84,10 @@ class Menu extends Screen {
     }
 
     private static void set(Session session) {
-        ((SessionAccessor) MinecraftClient.getInstance()).neron$setSession(session);
+        SessionAccessor client = (SessionAccessor) MinecraftClient.getInstance();
+        client.neron$setSession(session);
+        client.neron$setProfile(session == original ? originalProfile
+                : java.util.concurrent.CompletableFuture.completedFuture(null));
     }
 
     // ---------- рисование ----------
