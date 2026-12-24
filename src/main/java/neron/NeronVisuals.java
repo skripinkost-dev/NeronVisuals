@@ -44,6 +44,7 @@ import net.minecraft.client.option.Perspective;
 import net.minecraft.screen.slot.SlotActionType;
 import net.minecraft.util.Arm;
 import net.minecraft.util.Hand;
+import net.minecraft.registry.tag.ItemTags;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.item.CrossbowItem;
 import net.minecraft.client.texture.NativeImage;
@@ -333,6 +334,9 @@ public class NeronVisuals implements ClientModInitializer {
             case "dragon" -> "Летает вокруг тебя";
             case "feet" -> "Светящийся круг вокруг тебя";
             case "autumn" -> "Оранжевое небо, листья, крылья";
+            case "shoulder" -> "Котик, попугай или слайм";
+            case "knife" -> "3D-нож вместо меча";
+            case "season" -> "Дождь, гроза, снег, Хэллоуин";
             case "pvp" -> "Помогает в PvP и на FunTime";
             case "fog" -> "Настройка тумана и дистанции";
             case "snowfall" -> "Красивые снежинки в мире";
@@ -364,6 +368,16 @@ public class NeronVisuals implements ClientModInitializer {
     private static long dogTime;
 
     public static int skyColor() {
+        if (SEASON.on) {
+            if (season().equals("Гроза") && System.currentTimeMillis() - flashStart < 140) return 0xE8ECFF;
+            return switch (season()) {
+                case "Дождь" -> 0x5C6B80;
+                case "Гроза" -> 0x1E2338;
+                case "Снегопад" -> 0x9DB0C8;
+                case "Хэллоуин" -> 0x5A1038;
+                default -> 0xF28C28;
+            };
+        }
         if (!SKY.on) return -1;
         return switch (SKY.opt(0)) {
             case "Розовое" -> 0xE88BD0;
@@ -393,6 +407,7 @@ public class NeronVisuals implements ClientModInitializer {
         if (upright && !first) {
             if (HEADWEAR.on) c.headwear(HEADWEAR.opt(0), p.getHeight() + (p.isSneaking() ? -0.02 : 0.06));
             if (SWORD.on) c.backSword(shoulders, rgb(SWORD.opt(0)));
+            if (SHOULDER.on) c.shoulder(SHOULDER.opt(0), shoulders + 0.02, now);
         }
         if (DRAGON.on && !first) {
             double turn = now / 900.0;
@@ -663,6 +678,7 @@ public class NeronVisuals implements ClientModInitializer {
                                    float delta, long now) {
         MinecraftClient mc = MinecraftClient.getInstance();
         Glow glow = new Glow(out, matrices, context.camera(), percent(VIS.opts[0]));
+        seasonRender(glow, delta, now);
         CIRCLES.removeIf(c -> now - c[3] > 600);
         for (double[] c : CIRCLES) {
             double t = (now - c[3]) / 600.0;
@@ -800,7 +816,7 @@ public class NeronVisuals implements ClientModInitializer {
         }
     }
 
-    static final Module HEADWEAR = new Module("headwear", "3D-шапка", "Cosmetics", new Opt("Вид", "Корона", "Рожки", "Цилиндр"));
+    static final Module HEADWEAR = new Module("headwear", "3D-шапка", "Cosmetics", new Opt("Вид", "Корона", "Рожки", "Цилиндр", "Уши кота", "Колпак ведьмы", "Наушники"));
     static final Module SWORD = new Module("backsword", "3D-меч на спине", "Cosmetics", color());
     static final Module DRAGON = new Module("dragon", "3D-дракончик", "Cosmetics");
 
@@ -827,6 +843,106 @@ public class NeronVisuals implements ClientModInitializer {
         pick(HIT, 2, "Золотой");
     }
 
+    static final Module SHOULDER = new Module("shoulder", "3D-питомец на плече", "Cosmetics", new Opt("Кто", "Котик", "Попугай", "Слайм"));
+    static final Module KNIFE = new Module("knife", "3D-нож", "Cosmetics",
+            new Opt("Вид", "Бабочка", "Керамбит", "Кинжал", "Тесак"), color());
+
+    public static boolean knife(LivingEntity entity, ItemStack stack, MatrixStack matrices, VertexConsumerProvider out,
+                                boolean left) {
+        if (!KNIFE.on || entity != MinecraftClient.getInstance().player || !stack.isIn(ItemTags.SWORDS)) return false;
+        Knife.draw(out, matrices, KNIFE.opt(0), rgb(KNIFE.opt(1)), left ? -1 : 1);
+        return true;
+    }
+
+    static void whoosh() {
+        if (!SOUNDS.on || !SOUNDS.opts[2].yes()) return;
+        play("whoosh", Integer.parseInt(SOUNDS.opt(1).replace("%", "")) / 100f);
+    }
+
+    static void play(String id, float volume) {
+        MinecraftClient.getInstance().getSoundManager().play(PositionedSoundInstance.master(
+                SoundEvent.of(Identifier.of("neronvisuals", id)), 1f, volume));
+    }
+
+    // ---------- погодные пресеты ----------
+    static final Module SEASON = new Module("season", "Погода: пресеты", "Render",
+            new Opt("Погода", "Дождь", "Гроза", "Снегопад", "Хэллоуин", "Осень"),
+            slider("Сила осадков", 10, 100, 5, 60, "%"), slider("Ветер", 0, 100, 5, 30, "%"),
+            slider("Плотность дымки", 0, 100, 5, 40, "%"), yes("Звуки"), yes("Менять время"));
+    private static long nextRain, nextWind, flashStart, nextFlash;
+
+    private static String season() { return SEASON.on ? SEASON.opt(0) : ""; }
+
+    private static void seasonTick(MinecraftClient mc) {
+        if (!SEASON.on) return;
+        String kind = season();
+        long now = System.currentTimeMillis();
+        mc.world.setRainGradient(0f);
+        if (flag(SEASON, "Менять время")) {
+            mc.world.getLevelProperties().setTimeOfDay(switch (kind) {
+                case "Хэллоуин" -> 13000L;
+                case "Осень" -> 11500L;
+                case "Гроза" -> 14000L;
+                default -> 6000L;
+            });
+        }
+        if (kind.equals("Гроза") && now > nextFlash) {
+            nextFlash = now + 5000 + mc.world.random.nextInt(8000);
+            flashStart = now;
+            if (flag(SEASON, "Звуки")) mc.player.playSound(SoundEvents.ENTITY_LIGHTNING_BOLT_THUNDER, 0.7f, 0.9f);
+        }
+        if (!flag(SEASON, "Звуки")) return;
+        float power = num(SEASON, "Сила осадков") / 100;
+        if ((kind.equals("Дождь") || kind.equals("Гроза")) && now > nextRain) {
+            nextRain = now + 350;
+            mc.player.playSound(SoundEvent.of(Identifier.ofVanilla("weather.rain")), 0.15f + power * 0.35f, 1f);
+        }
+        if (!kind.equals("Дождь") && num(SEASON, "Ветер") > 0 && now > nextWind) {
+            nextWind = now + 6000;
+            mc.player.playSound(SoundEvent.of(Identifier.ofVanilla("item.elytra.flying")), num(SEASON, "Ветер") / 500, 0.7f);
+        }
+    }
+
+    private static void seasonRender(Glow glow, float delta, long now) {
+        if (!SEASON.on) return;
+        String kind = season();
+        Vec3d me = MinecraftClient.getInstance().player.getLerpedPos(delta);
+        double power = num(SEASON, "Сила осадков") / 100, wind = num(SEASON, "Ветер") / 100;
+        boolean rain = kind.equals("Дождь") || kind.equals("Гроза");
+        int count = (int) (power * (rain ? 500 : kind.equals("Снегопад") ? 450 : 180));
+        double slowness = rain ? 900 : kind.equals("Снегопад") ? 6000 : 9000;
+        for (int i = 0; i < count; i++) {
+            double drift = wind * now / (rain ? 500.0 : 700.0);
+            double x = wrap(i * 5.17 + drift + (rain ? 0 : Math.sin(now / 900.0 + i) * 0.5), me.x);
+            double z = wrap(i * 11.93 + Math.cos(now / 1300.0 + i) * (rain ? 0 : 0.5), me.z);
+            double fall = (i * 0.618 + now / slowness) % 1;
+            Vec3d at = new Vec3d(x, me.y + 9 - fall * 10, z);
+            switch (kind) {
+                case "Дождь", "Гроза" -> glow.beam(at, at.add(-wind * 0.35, 0.7, 0), 0.011, 0x9FC4FF, 120);
+                case "Снегопад" -> glow.orb(at, 0.035 + (i % 4) * 0.01, 0xF2F8FF, 230);
+                case "Осень" -> glow.cube(at, 0.04, now / 350.0 + i,
+                        i % 3 == 0 ? 0xFFB52E : i % 3 == 1 ? 0xF26B1D : 0xC93A1A, 255);
+                default -> {
+                    if (i % 9 == 0) {
+                        // летучие мыши
+                        double turn = now / 1400.0 + i;
+                        Vec3d bat = me.add(Math.cos(turn) * (4 + i % 5), 3.5 + Math.sin(turn * 3 + i) * 0.6, Math.sin(turn) * (4 + i % 5));
+                        double flap = Math.sin(now / 70.0 + i) * 0.18;
+                        for (int s = -1; s <= 1; s += 2) {
+                            Vec3d tip = bat.add(glow.right.multiply(s * 0.38)).add(0, flap, 0);
+                            glow.quad(bat.add(0, 0.07, 0), tip, tip, bat.add(0, -0.07, 0), 0xA050FF, 200, 90);
+                        }
+                        glow.orb(bat, 0.07, 0xFF7A1A, 220);
+                    } else {
+                        // светлячки над землёй
+                        Vec3d fly = new Vec3d(x, me.y + 0.3 + (i % 7) * 0.3 + Math.sin(now / 600.0 + i) * 0.3, z);
+                        glow.orb(fly, 0.08, i % 2 == 0 ? 0x8CFF5A : 0xFF8C1A, 130 + Math.sin(now / 250.0 + i) * 110);
+                    }
+                }
+            }
+        }
+    }
+
     static final Module CINEMATIC = new Module("cinematic", "Cinematic", "Visuals",
             yes("Туман метели"), slider("Густота тумана", 0, 100, 5, 40, "%"), yes("Метель"),
             slider("Снежинки метели", 20, 400, 10, 120, ""), slider("Скорость метели", 20, 300, 10, 90, "%"),
@@ -836,6 +952,12 @@ public class NeronVisuals implements ClientModInitializer {
 
     /** {начало, конец, r, g, b} или null, если туман обычный */
     public static float[] fog(float viewDistance) {
+        float haze = SEASON.on ? num(SEASON, "Плотность дымки") / 100 : 0;
+        if (haze > 0) {
+            int sky = skyColor();
+            float far = Math.max(16, viewDistance * (1 - haze * 0.85f));
+            return new float[]{far * 0.1f, far, ((sky >> 16) & 255) / 255f, ((sky >> 8) & 255) / 255f, (sky & 255) / 255f};
+        }
         float blizzard = blizzardFog();
         if (blizzard > 0) {
             float end = Math.max(12, viewDistance * (1 - blizzard * 0.9f));
@@ -1009,6 +1131,7 @@ public class NeronVisuals implements ClientModInitializer {
         add(CROSS, new Opt("Вид", "Кольцо", "Крест", "Точка"));
         add(PVP, bind("Дезориентация", 0), bind("Явная пыль", 0));
         add(SOUND, new Opt("Звук", "Опыт", "Клип 1", "Клип 3"));
+        add(CRIT, new Opt("Звук", "Обычный", "Видео 1", "Видео 2", "Видео 3", "Видео 4"));
         add(HIT, slider("Разлёт", 30, 250, 10, 100, "%"), slider("Размер частиц", 40, 250, 10, 100, "%"));
         add(JUMP, slider("Длительность", 300, 2000, 100, 900, " мс"), slider("Толщина", 30, 300, 10, 100, "%"));
         add(TRAILS, slider("Длина", 200, 2000, 100, 600, " мс"), slider("Ширина", 10, 150, 5, 50, "%"),
@@ -1156,7 +1279,9 @@ public class NeronVisuals implements ClientModInitializer {
             }
             if (CRIT.on && player.fallDistance > 0 && !player.isOnGround() && !player.isTouchingWater()
                     && !player.isClimbing()) {
-                player.playSound(SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, 1f, Float.parseFloat(CRIT.opt(0)));
+                String kind = CRIT.opts[CRIT.opts.length - 1].get();
+                if (kind.equals("Обычный")) player.playSound(SoundEvents.ENTITY_PLAYER_ATTACK_CRIT, 1f, Float.parseFloat(CRIT.opt(0)));
+                else play("crit" + kind.substring(kind.length() - 1), 1f);
             }
             if (SOUND.on) {
                 float volume = Integer.parseInt(SOUND.opt(1).replace("%", "")) / 100f;
@@ -1319,6 +1444,7 @@ public class NeronVisuals implements ClientModInitializer {
         }
         kills(mc);
         binds(mc);
+        seasonTick(mc);
         moreFeatures(mc);
         pvpHelper(mc);
         Extras.tickFake(mc, FAKE.on);

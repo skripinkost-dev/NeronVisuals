@@ -27,6 +27,7 @@ class Gui extends Screen {
     private boolean naming;
     private int scroll, setScroll;
     private boolean opened;
+    private long openTime;
 
     Gui() { super(Text.literal("NeronVisuals")); }
 
@@ -92,6 +93,13 @@ class Gui extends Screen {
     public void render(DrawContext ctx, int mx, int my, float delta) {
         int x = left(), y = top();
         renderBackground(ctx, mx, my, delta);
+        // плавное появление: окно вырастает и поднимается снизу
+        double time = Math.min(1, (System.currentTimeMillis() - openTime) / 320.0);
+        float ease = (float) (1 - Math.pow(1 - time, 3));
+        ctx.getMatrices().push();
+        ctx.getMatrices().translate(width / 2f, height / 2f + (1 - ease) * 26, 0);
+        ctx.getMatrices().scale(0.88f + 0.12f * ease, 0.88f + 0.12f * ease, 1);
+        ctx.getMatrices().translate(-width / 2f, -height / 2f, 0);
         box(ctx, x, y, W, H, 12, 0x30FFFFFF, 0x9A23242E);
         // боковая панель
         box(ctx, x + 8, y + 7, 22, 22, 7, 0x50FFFFFF, 0xFF1B1924);
@@ -180,6 +188,7 @@ class Gui extends Screen {
         }
         ctx.disableScissor();
         if (settings != null) renderSettings(ctx, x + 278, y + 36);
+        ctx.getMatrices().pop();
     }
 
     private static void button(DrawContext ctx, int x, int y, int w, String label) {
@@ -404,7 +413,10 @@ class Gui extends Screen {
 
     @Override
     protected void init() {
-        if (!opened) NeronVisuals.menuSound(2);
+        if (!opened) {
+            openTime = System.currentTimeMillis();
+            NeronVisuals.whoosh();
+        }
         opened = true;
     }
 
